@@ -16,12 +16,13 @@ namespace IFCInfo
     {
         internal DashboardSelection DashboardChoice {get;set;}
         internal bool DashboardRequested {get;private set;}
-        internal bool CanMapLineParameters=>SelectedCategory==null || SupportedCategories.IsLine(SelectedCategory.Id);
+        internal bool CanMapParameters=>SelectedCategory==null || SupportedCategories.IsLine(SelectedCategory.Id) ||
+            DashboardChoice?.IsCreate==true && DashboardChoice.Kind=="Family" && SupportedCategories.Contains(SelectedCategory.Id);
         private FrameworkElement WorkflowSteps(int active,bool[] ready=null)
         {
             string[] labels=DashboardChoice==null?new[]{"Source","Elements","Parameters","Preview\n& Create","Review\n& Create"}:DashboardChoice.IsReview?new[]{"Source","Elements"}:
                 DashboardChoice.IsTransfer || DashboardChoice.IsUpdate && SelectedCategory!=null && !CanCreateDucts?new[]{"Source","Elements","Parameters"}:
-                new[]{"Source","Elements","Parameters",DashboardChoice.IsUpdate?"Preview\n& Update":DashboardChoice.Kind=="Family"?"Placement":"Preview\n& Create","Review\n& Create"};
+                new[]{"Source","Elements","Parameters",DashboardChoice.IsUpdate?"Preview\n& Update":"Preview\n& Create","Review\n& Create"};
             return UiDesign.Steps(active,true,ready,labels);
         }
         public Action RunDuctCreation {get;set;}
@@ -59,6 +60,8 @@ namespace IFCInfo
         private string settingsSelection;
         private DuctCreationWindow embeddedSettings;
         private CurveCreationWindow embeddedCurve;
+        private NativePlacementWindow embeddedPlacement;
+        private FrameworkElement placementContent;
         private FrameworkElement curveContent;
         public CategoryReviewSession InitialReview {get;set;}
         public List<CategoryOption> ReviewCategories {get;private set;}=new List<CategoryOption>();
@@ -97,8 +100,9 @@ namespace IFCInfo
             settingsTab.Header=DashboardChoice?.IsUpdate==true?"Preview & Update":"Preview & Create";
             settingsTab.Content=null;settingsSelection=null;embeddedSettings?.Close();embeddedSettings=null;
             embeddedCurve?.Close();embeddedCurve=null;
+            embeddedPlacement?.Close();embeddedPlacement=null;placementContent=null;
             curveContent=null;finalReviewTab.Content=null;
-            finalReviewTab.Visibility=CanMapLineParameters && settingsTab.Visibility==Visibility.Visible && DashboardChoice?.IsReview!=true?Visibility.Visible:Visibility.Collapsed;
+            finalReviewTab.Visibility=settingsTab.Visibility==Visibility.Visible && DashboardChoice?.IsReview!=true?Visibility.Visible:Visibility.Collapsed;
             elementsTab.Content=new ScrollViewer{Content=CountPage(),VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
             refreshReviewHeader?.Invoke();workflowTabs.SelectedItem=elementsTab;
         }
@@ -255,7 +259,7 @@ namespace IFCInfo
             StateChanged += OnWindowStateChanged;
             Closed += OnWindowClosed;
             Closed += (s,e)=>embeddedSettings?.Close();
-            Closed += (s,e)=>embeddedCurve?.Close();
+            Closed += (s,e)=>{embeddedCurve?.Close();embeddedPlacement?.Close();};
             var root = new DockPanel { Background = Background };
             UiDesign.SetContent(this, root);
             var header = new Grid { Margin = new Thickness(28, 20, 28, 12) };
@@ -372,6 +376,7 @@ namespace IFCInfo
                 CreateParameter=(name,type,group,binding)=> {if(CreateParameter==null)throw new InvalidOperationException("Select an IFC source and Ducts category first.");CreateParameter(name,type,group,binding);},
                 Transfer=(rows,maps)=>TransferParameters?.Invoke(rows,maps)??"Transfer unavailable for this category.",
                 Preview=(rows,maps)=>PreviewParameters?.Invoke(rows,maps)??new List<ParameterValuePreview>(),
+                TransferAvailable=()=>SelectedCategory==null || SupportedCategories.IsLine(SelectedCategory.Id),
                 CheckTarget=name=>CheckParameterTarget?.Invoke(name)??"Catalog unavailable"};
             parametersTab=new TabItem {Header="Parameters",Content=parameterPanel};
             finalReviewTab=new TabItem{Header="Review & Create",Name="FinalReviewTab"};
@@ -381,8 +386,8 @@ namespace IFCInfo
             {
                 if(e.Source!=workflowTabs)return;
                 bool parameters=workflowTabs.SelectedItem==parametersTab;
-                if(parameters){parameterPanel.Refresh();parameterPanel.IsEnabled=CanMapLineParameters;
-                    parametersTab.Content=CanMapLineParameters?(object)parameterPanel:new TextBlock{Text="Parameter mapping supports Ducts, Pipes, Cable Trays and Conduits. Continue to Placement for this family category.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(24),FontSize=16};}
+                if(parameters){parameterPanel.Refresh();parameterPanel.IsEnabled=CanMapParameters;
+                    parametersTab.Content=CanMapParameters?(object)parameterPanel:new TextBlock{Text="Parameter mapping is available for Create tasks using supported Line or Family Instance categories.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(24),FontSize=16};}
                 bool source=workflowTabs.SelectedItem==sourceTab;
                 bool settings=workflowTabs.SelectedItem==settingsTab;
                 bool final=workflowTabs.SelectedItem==finalReviewTab;
@@ -390,35 +395,37 @@ namespace IFCInfo
                 next.Visibility=source?Visibility.Visible:Visibility.Collapsed;
                 back.Visibility=source||settings?Visibility.Collapsed:Visibility.Visible;
                 create.Visibility=!source&&!settings&&!final?Visibility.Visible:Visibility.Collapsed;
-                create.Content=parameters?(CanMapLineParameters?"Next: Preview & Create →":"Next: Placement →"):!CanMapLineParameters?"Next: Placement →":"Next: Parameters →";
+                create.Content=parameters?"Next: Preview & Create →":"Next: Parameters →";
                 if(DashboardChoice?.IsUpdate==true && parameters)create.Content="Next: Update Ducts →";
                 if((DashboardChoice?.IsTransfer==true || DashboardChoice?.IsUpdate==true && !CanCreateDucts) && parameters)create.Content="Update parameter values";
                 if(DashboardChoice?.IsReview==true)create.Visibility=Visibility.Collapsed;
                 heading.Text=parameters?"Parameters":source?"Select link and category":settings?"Preview & Create":SelectedCategory?.Name??"Elements";
                 if(settings && DashboardChoice?.IsUpdate==true)heading.Text="Update Ducts";
                 if(final){heading.Text="Review & Create";subtitle.Text="Confirm all settings before creating";}
-                subtitle.Text=parameters?(CanMapLineParameters?"Optional: map IFC properties for the selected line elements, or continue without parameters":"Continue to configure placement for "+SelectedCategory.Name+"."):source?"Select an IFC source":settings?"Review selected elements and creation settings":"Review IFC elements";
+                subtitle.Text=parameters?(CanMapParameters?"Optional: map IFC properties to Revit parameters for the selected elements, or continue without parameters":"Continue to configure placement for "+SelectedCategory.Name+"."):source?"Select an IFC source":settings?"Review selected elements and creation settings":"Review IFC elements";
                 if(parameters && (DashboardChoice?.IsTransfer==true || DashboardChoice?.IsUpdate==true))
                     subtitle.Text=DashboardChoice.IsTransfer || !CanCreateDucts?"Map IFC properties for highlighted source rows, then click Update parameter values. Geometry is preserved.":"Optional: configure parameters for the highlighted ducts before reviewing updates.";
                 progress.Content=WorkflowSteps(final?5:source?1:settings?4:parameters?3:2,new[]{SelectedCategory!=null && AirTerminals.Count>0,DashboardChoice?.IsUpdate==true || DashboardChoice?.IsTransfer==true?parameterSelection.Any(r=>AirTerminals.Contains(r)):AirTerminals.Any(r=>r.IsSelected && r.CanSelect),SelectedCategory!=null && parameterPanel.Ready,false});
                 if(final)
                 {
                     subtitle.Text="Confirm source, target and all creation options";
-                    if(settingsSelection!=SelectionKey() || embeddedCurve==null && embeddedSettings==null){workflowTabs.SelectedItem=settingsTab;feedback.Text="Finish preview settings before reviewing.";return;}
+                    if(settingsSelection!=SelectionKey() || embeddedCurve==null && embeddedSettings==null && embeddedPlacement==null){workflowTabs.SelectedItem=settingsTab;feedback.Text="Finish preview settings before reviewing.";return;}
                     if(embeddedCurve!=null){settingsTab.Content=null;finalReviewTab.Content=null;finalReviewTab.Content=curveContent;embeddedCurve.SelectConfirmation(true);}
+                    else if(embeddedPlacement!=null){settingsTab.Content=null;finalReviewTab.Content=null;finalReviewTab.Content=placementContent;embeddedPlacement.SelectConfirmation(true);}
                     else finalReviewTab.Content=embeddedSettings.PrepareReview();
                     return;
                 }
                 if(settings && embeddedSettings!=null)embeddedSettings.LeaveReview();
                 if(settings && embeddedCurve!=null && curveContent!=null && settingsSelection==SelectionKey()){finalReviewTab.Content=null;settingsTab.Content=curveContent;embeddedCurve.SelectConfirmation(false);}
+                if(settings && embeddedPlacement!=null && placementContent!=null && settingsSelection==SelectionKey()){finalReviewTab.Content=null;settingsTab.Content=placementContent;embeddedPlacement.SelectConfirmation(false);}
                 if(workflowTabs.SelectedItem==elementsTab && elementsTab.Content==null) elementsTab.Content=new ScrollViewer {Content=CountPage(),VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
                 if(settings && embeddedCurve!=null)embeddedCurve.RefreshConfirmation?.Invoke();
-                if(settings && (settingsTab.Content==null || settingsSelection!=SelectionKey() || embeddedSettings==null && embeddedCurve==null))
+                if(settings && (settingsTab.Content==null || settingsSelection!=SelectionKey() || embeddedSettings==null && embeddedCurve==null && embeddedPlacement==null))
                 {
                     settingsTab.Content=null;
                     if(SelectedCategory!=null && !CanCreateDucts)
                     {
-                        workflowTabs.SelectedItem=CanMapLineParameters?parametersTab:elementsTab;
+                        workflowTabs.SelectedItem=parametersTab;
                         create.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));return;
                     }
                     if(DashboardChoice?.IsUpdate==true && !parameterSelection.Any(r=>AirTerminals.Contains(r)))
@@ -486,6 +493,7 @@ namespace IFCInfo
                 CanCreateDucts = false;
                 CanReplaceCategory = false;
                 embeddedCurve?.Close();embeddedCurve=null;
+            embeddedPlacement?.Close();embeddedPlacement=null;placementContent=null;
                 curveContent=null;finalReviewTab.Content=null;
                 if (SelectedLink == null)
                     return;
@@ -550,7 +558,7 @@ namespace IFCInfo
                 next.Visibility = Visibility.Collapsed;
                 back.Visibility = Visibility.Visible;
                 zoomSource.Visibility=Visibility.Visible;
-                create.Content = CanMapLineParameters?"Next: Parameters →":"Next: Placement →";
+                create.Content = "Next: Parameters →";
                 create.Visibility = CanCreateDucts || CanReplaceCategory ? Visibility.Visible : Visibility.Collapsed;
                 if(DashboardChoice?.IsReview==true)create.Visibility=Visibility.Collapsed;
                 if(DashboardChoice?.IsUpdate==true || DashboardChoice?.IsTransfer==true)
@@ -558,7 +566,7 @@ namespace IFCInfo
                 else
                 feedback.Text = "";
             };
-            refreshReviewHeader=()=> {heading.Text=SelectedCategory?.Name??"Elements";subtitle.Text="Step 2 · Review elements by category";create.Content=CanMapLineParameters?"Next: Parameters →":"Next: Placement →";create.Visibility=DashboardChoice?.IsReview==true?Visibility.Collapsed:CanCreateDucts || CanReplaceCategory?Visibility.Visible:Visibility.Collapsed;};
+            refreshReviewHeader=()=> {heading.Text=SelectedCategory?.Name??"Elements";subtitle.Text="Step 2 · Review elements by category";create.Content="Next: Parameters →";create.Visibility=DashboardChoice?.IsReview==true?Visibility.Collapsed:CanCreateDucts || CanReplaceCategory?Visibility.Visible:Visibility.Collapsed;};
             back.Click += (s,e)=> {
                 workflowTabs.SelectedItem=workflowTabs.SelectedItem==parametersTab?elementsTab:sourceTab;
             };
@@ -591,13 +599,18 @@ namespace IFCInfo
                     curveContent=curveDialog.DetachBody();settingsTab.Content=curveContent;workflowTabs.SelectedItem=settingsTab;
                     return;
                 }
-                var dialog = new NativePlacementWindow(selected, ReplacementTypes, ReplacementLevels,ReplacementSystems,SelectedCategory.Id,
-                    SelectedCategory.Name, LoadPlacementFamily) { Owner = this };
-                if (dialog.ShowDialog() == true)
-                {
-                    Replacement = dialog.Request;
-                    Close();
-                }
+                var familyMappings=new DuctRequest{Items=selected.Select(r=>new DuctPlanItem{Source=r}).ToList()};
+                if(!parameterPanel.Validate(familyMappings)){workflowTabs.SelectedItem=parametersTab;return;}
+                if(embeddedPlacement!=null && placementContent!=null && settingsSelection==SelectionKey()){workflowTabs.SelectedItem=settingsTab;return;}
+                if(embeddedPlacement!=null){settingsTab.Content=null;finalReviewTab.Content=null;embeddedPlacement.Close();}
+                var dialog = new NativePlacementWindow(selected,ReplacementTypes,ReplacementLevels,ReplacementSystems,SelectedCategory.Id,SelectedCategory.Name,LoadPlacementFamily);
+                embeddedPlacement=dialog;settingsSelection=SelectionKey();
+                dialog.RequestReview=()=>workflowTabs.SelectedItem=finalReviewTab;
+                dialog.RequestSettings=()=>workflowTabs.SelectedItem=settingsTab;
+                dialog.BackEmbedded=()=>workflowTabs.SelectedItem=parametersTab;
+                dialog.MappingSummary=()=>familyMappings.ParameterMappings.Count+" parameter mapping(s)";
+                dialog.SubmitEmbedded=request=>{request.ParameterMappings=ParameterMappingPanel.CopyRows(familyMappings.ParameterMappings);Replacement=request;Close();};
+                placementContent=dialog.DetachBody();settingsTab.Content=placementContent;workflowTabs.SelectedItem=settingsTab;
             };
             create.Click += (s, e) =>
             {
@@ -618,7 +631,7 @@ namespace IFCInfo
                     catch(Exception ex){feedback.Text="Could not prepare updates: "+ex.Message;}
                     return;
                 }
-                if(workflowTabs.SelectedItem==elementsTab){if(!AirTerminals.Any(r=>r.IsSelected && r.CanSelect)){feedback.Text="Check at least one source element.";return;}if(!CanMapLineParameters){openPlacement();return;} workflowTabs.SelectedItem=parametersTab;return;}
+                if(workflowTabs.SelectedItem==elementsTab){if(!AirTerminals.Any(r=>r.IsSelected && r.CanSelect)){feedback.Text="Check at least one source element.";return;}workflowTabs.SelectedItem=parametersTab;return;}
                 if(SelectedCategory==null && !CanCreateDucts){workflowTabs.SelectedItem=settingsTab;return;}
                 if (!CanCreateDucts) { openPlacement(); return; }
                 if(workflowTabs.SelectedItem==parametersTab && !parameterPanel.ValidateNext()){feedback.Text="Missing or invalid Revit Parameter. Check Parameters.";return;}

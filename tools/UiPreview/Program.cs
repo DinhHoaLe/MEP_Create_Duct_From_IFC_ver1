@@ -16,6 +16,109 @@ using IFCInfo;
 internal static class Program
 {
     private static int checks;
+    private static void TestFamilyAuto(string output=null)
+    {
+        if(output!=null)Directory.CreateDirectory(output);
+        long cat=(long)Autodesk.Revit.DB.BuiltInCategory.OST_DuctTerminal;
+        var a=new ReplacementTypeOption{Id=10,Label="Grille : T1",CategoryId=cat,Kind="Family",Supported=true,PlacementMode="OneLevelBased",Placement="Point family"};
+        var b=new ReplacementTypeOption{Id=11,Label="Grille : T2",CategoryId=cat,Kind="Family",Supported=true,PlacementMode="OneLevelBased",Placement="Point family"};
+        var other=new ReplacementTypeOption{Id=12,Label="Other Grille : T1",CategoryId=cat,Kind="Family",Supported=true,PlacementMode="OneLevelBased",Placement="Point family"};
+        var types=new List<ReplacementTypeOption>{a,b,other};
+        var rows=new List<AirTerminalRow>{new AirTerminalRow{ElementId="101",Name="IFC grille instance 1",SourceLevelName="Level 1",DuctSource=new IfcTerminalSource{TypeName="Grille:T1"}},new AirTerminalRow{ElementId="102",Name="IFC grille instance 2",SourceLevelName="Level 2",DuctSource=new IfcTerminalSource{TypeName="Grille : T2"}}};
+        var levels=new List<ReplacementLevelOption>{new ReplacementLevelOption{Id=1,Label="Level 1",ElevationMm=0},new ReplacementLevelOption{Id=2,Label="Level 2",ElevationMm=4000}};
+        Assert(FamilySourceMatcher.Resolve(rows[0],types,cat)?.Id==10,"Family matcher uses the qualified IFC related type, normalizing colon spacing");
+        Assert(FamilySourceMatcher.Resolve(new AirTerminalRow{Name="T1"},types,cat)==null,"Ambiguous short type names are not paired arbitrarily");
+        Assert(FamilySourceMatcher.Resolve(new AirTerminalRow{Name="T2"},types,cat)?.Id==11,"An unqualified source type can resolve only a unique loaded type");
+        Assert(FamilySourceMatcher.Resolve(new AirTerminalRow{DuctSource=new IfcTerminalSource{TypeName="Missing Family:T1"}},types,cat)==null,"Qualified source family cannot fall back to another family with the same short type name");
+        Assert(FamilySourceMatcher.Resolve(rows[0],types,cat+1)==null,"Auto matcher cannot cross source categories");
+        Assert(FamilySourceMatcher.Resolve(rows[0],new[]{new ReplacementTypeOption{Id=50,Label=a.Label,CategoryId=cat,Supported=false,Kind="Family"}},cat)==null,"Auto matcher rejects unsupported loaded family types");
+        Assert(FamilySourceMatcher.Resolve(new AirTerminalRow{IfcProperties=new List<IfcPropertyValue>{new IfcPropertyValue{Scope="Type",Name="Reference",Value="T2"}}},types,cat)?.Id==11,"Type-scoped IFC Reference supports type matching when the related name is absent");
+        var w=new NativePlacementWindow(rows,types,levels,null,cat,"Air Terminals");
+        var n=Descendants(w).OfType<FrameworkElement>().ToList();
+        var mode=n.OfType<ComboBox>().Single(c=>c.Name=="NativeSetupMode");var type=n.OfType<ComboBox>().Single(c=>c.Name=="TargetType");var level=n.OfType<ComboBox>().Single(c=>c.Name=="NativeReferenceLevel");
+        var sharedType=n.OfType<ComboBox>().Single(c=>c.Name=="SharedNativeType");var sharedLevel=n.OfType<ComboBox>().Single(c=>c.Name=="SharedNativeLevel");var create=n.OfType<Button>().Single(v=>v.Name=="CreateNative");
+        Assert(mode.SelectedIndex==0 && !sharedType.IsEnabled && !sharedLevel.IsEnabled,"Family starts in Manual with shared Auto selectors disabled");
+        Assert(type.Items.OfType<ReplacementTypeOption>().Any(t=>t.Id==0)&&level.Items.OfType<ReplacementLevelOption>().Any(l=>l.Id==0),"Manual offers explicit Follow IFC for Family/Type and Level");
+        type.SelectedItem=a;level.SelectedItem=levels[1];mode.SelectedIndex=1;
+        Assert(sharedType.IsEnabled && sharedLevel.IsEnabled && ((ReplacementTypeOption)sharedType.SelectedItem).Id==0 && ((ReplacementLevelOption)sharedLevel.SelectedItem).Id==0,"Auto defaults both shared fields to Follow IFC");
+        Assert(type.Visibility==Visibility.Collapsed && level.Visibility==Visibility.Collapsed && n.OfType<ComboBox>().Single(c=>c.Name=="ResolvedNativeType").Visibility==Visibility.Visible,"Auto shows resolved type/level fields instead of editable Manual fields");
+        Assert(create.IsEnabled,"Unique per-source IFC type and level matches enable Auto creation review");
+        if(output!=null)Render(w,output,"family-auto-follow-ifc.png",1440,1000);
+        w.SelectConfirmation(true);ReplacementRequest captured=null;w.SubmitEmbedded=value=>captured=value;create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(captured!=null && captured.SourceTypeIds["101"]==10 && captured.SourceTypeIds["102"]==11,"Auto request retains distinct mapped Family/Type IDs for each source");
+        Assert(captured.SourceLevelIds["101"]==1 && captured.SourceLevelIds["102"]==2,"Auto request retains distinct mapped reference levels for each source");
+        var table=n.OfType<DataGrid>().Single(v=>v.Name=="NativeFinalReview");Assert(table.Items[1].GetType().GetProperty("FamilyType").GetValue(table.Items[1],null).ToString()==b.Label && table.Items[1].GetType().GetProperty("Level").GetValue(table.Items[1],null).ToString()=="Level 2","Final Family review shows each source's resolved type and level");
+        if(output!=null)Render(w,output,"family-auto-follow-review.png",1440,900);
+        sharedType.SelectedItem=other;sharedLevel.SelectedItem=levels[0];create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(captured.SourceTypeIds.Values.All(id=>id==12) && captured.SourceLevelIds.Values.All(id=>id==1),"Explicit shared Auto type/level overrides every source");
+        mode.SelectedIndex=0;
+        Assert(ReferenceEquals(type.SelectedItem,a)&&ReferenceEquals(level.SelectedItem,levels[1]),"Returning from Auto preserves Manual type and level selections");
+        type.SelectedItem=type.Items.OfType<ReplacementTypeOption>().Single(t=>t.Id==0);level.SelectedItem=level.Items.OfType<ReplacementLevelOption>().Single(l=>l.Id==0);create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(captured.SourceTypeIds["102"]==11 && captured.SourceLevelIds["102"]==2,"Manual Follow IFC uses per-source mappings too");
+        w.SelectConfirmation(false);if(output!=null)Render(w,output,"family-manual-follow-ifc.png",1440,1000);
+        mode.SelectedIndex=1;sharedType.SelectedIndex=0;sharedLevel.SelectedIndex=0;rows[1].DuctSource.TypeName="Missing:T2";w.RefreshConfirmation();
+        Assert(!create.IsEnabled,"Missing IFC Family/Type blocks Auto creation rather than using a sole unrelated type");
+        rows[1].DuctSource.TypeName="Grille:T2";rows[1].SourceLevelName="Missing level";rows[1].HostLevelElevationMm=9000;w.RefreshConfirmation();Assert(!create.IsEnabled,"Missing source level is reported and blocks Auto creation");
+        rows[1].SourceLevelName="Level 2";rows[1].HostLevelElevationMm=null;b.PlacementMode="Adaptive";w.RefreshConfirmation();
+        Assert(!create.IsEnabled,"Auto rejects mixed placement methods before any host/point picking");b.PlacementMode="OneLevelBased";
+        rows[1].DuctSource.TypeName="Missing:T2";w.RefreshConfirmation();if(output!=null)Render(w,output,"family-auto-unresolved.png",1440,1000);w.Close();
+    }
+
+    private static void TestFamilyPlacementUi(string output=null)
+    {
+        if(output!=null)Directory.CreateDirectory(output);
+        long cat=(long)Autodesk.Revit.DB.BuiltInCategory.OST_DuctTerminal;
+        var category=new CategoryOption{Id=cat,Name="Air Terminals"};
+        var rows=new List<AirTerminalRow>{new AirTerminalRow{ElementId="101",Name="IFC Exhaust Grille",CategoryId=cat,IsSelected=true},new AirTerminalRow{ElementId="102",Name="IFC Supply Diffuser",CategoryId=cat,IsSelected=false}};
+        var types=new List<ReplacementTypeOption>{new ReplacementTypeOption{Id=10,Label="Exhaust Grille : 600 x 600",Kind="Family",CategoryId=cat,Supported=true,PlacementMode="OneLevelBased",Placement="Place at the source insertion point or geometry center."}};
+        var levels=new List<ReplacementLevelOption>{new ReplacementLevelOption{Id=1,Label="Level 1"},new ReplacementLevelOption{Id=2,Label="Level 2"}};
+        var standalone=new NativePlacementWindow(rows.Take(1).ToList(),types,levels,null,cat,"Air Terminals");
+        var sn=Descendants(standalone).OfType<FrameworkElement>().ToList();
+        var create=sn.OfType<Button>().Single(b=>b.Name=="CreateNative");
+        Assert(create.Visibility==Visibility.Collapsed && create.IsEnabled,"Family Settings hides Create and validates a compatible loaded type");
+        var card=sn.OfType<Expander>().Single(e=>e.Name=="NativePlacementGroup");
+        Assert(Descendants(card).OfType<ComboBox>().Any(c=>c.Name=="NativeReferenceLevel") && Descendants(card).OfType<ComboBox>().Any(c=>c.Name=="TargetType"),"Family type and level use the same source group card");
+        Assert(sn.OfType<ComboBox>().Single(c=>c.Name=="TargetType").MinHeight==46 && sn.OfType<ComboBox>().Single(c=>c.Name=="NativeReferenceLevel").MinHeight==46,"Family type and level use full-size line-style fields");
+        create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Assert(standalone.Request==null,"Create cannot bypass final review from Family Settings");
+        var rotation=sn.OfType<TextBox>().Single(t=>t.Name=="NativeRotation");rotation.Text="NaN";Assert(!create.IsEnabled,"Family rotation rejects non-finite input");rotation.Text="361";Assert(!create.IsEnabled,"Family rotation rejects values beyond 360 degrees");rotation.Text="30";
+        sn.OfType<ComboBox>().Single(c=>c.Name=="NativeReferenceLevel").SelectedItem=levels[1];
+        standalone.SelectConfirmation(true);
+        var grid=sn.OfType<DataGrid>().Single(g=>g.Name=="NativeFinalReview");
+        Assert(grid.Items.Count==1 && grid.Items[0].GetType().GetProperty("Level").GetValue(grid.Items[0],null).ToString()=="Level 2","Family review displays the chosen source and target level");
+        ReplacementRequest captured=null;standalone.SubmitEmbedded=value=>captured=value;create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(captured!=null && captured.TypeId==10 && captured.LevelId==2 && captured.RotationDegrees==30 && captured.SourceIds.SequenceEqual(new[]{"101"}),"Final Family request retains selected IDs, type, level and rotation");standalone.Close();
+        var invalid=new NativePlacementWindow(rows.Take(1).ToList(),new List<ReplacementTypeOption>{new ReplacementTypeOption{Id=99,CategoryId=cat+1,Label="Wrong category",Supported=true}},levels,null,cat,"Air Terminals");
+        Assert(!Descendants(invalid).OfType<Button>().Single(b=>b.Name=="CreateNative").IsEnabled,"Family cannot use a target from a different category");invalid.Close();
+        var twoType=new ReplacementTypeOption{Id=11,CategoryId=cat,Label="Two level family",Supported=true,PlacementMode="TwoLevelsBased"};
+        var two=new NativePlacementWindow(rows.Take(1).ToList(),new List<ReplacementTypeOption>{twoType},levels,null,cat,"Air Terminals");
+        var tn=Descendants(two).OfType<FrameworkElement>().ToList();var top=tn.OfType<ComboBox>().Single(c=>c.Name=="NativeTopLevel");top.SelectedItem=null;
+        Assert(!tn.OfType<Button>().Single(b=>b.Name=="CreateNative").IsEnabled,"Two-level family requires a top level");top.SelectedItem=levels[1];Assert(tn.OfType<Button>().Single(b=>b.Name=="CreateNative").IsEnabled,"A chosen top level enables two-level family review");two.Close();
+        var main=new IFCInfoWindow{CanReplaceCategory=true,ReplacementTypes=types,ReplacementLevels=levels,AirTerminals=rows};
+        typeof(IFCInfoWindow).GetProperty("SelectedCategory").SetValue(main,category,null);
+        var flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        var dashboard=typeof(IFCInfoWindow).Assembly.GetType("IFCInfo.DashboardSelection");var choice=Activator.CreateInstance(dashboard,true);dashboard.GetField("Task",flags).SetValue(choice,"Create from IFC");dashboard.GetField("Kind",flags).SetValue(choice,"Family");typeof(IFCInfoWindow).GetProperty("DashboardChoice",flags).SetValue(main,choice,null);
+        var tabs=Descendants(main).OfType<TabControl>().Single(t=>t.Name=="WorkflowTabs");foreach(TabItem tab in tabs.Items)tab.IsEnabled=true;
+        tabs.SelectedIndex=1;
+        Descendants(main).OfType<Button>().Single(b=>Equals(b.Content,"Next: Parameters →")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(tabs.SelectedIndex==2,"Family uses the same main Parameters step without opening a placement popup");
+        Descendants(main).OfType<Button>().Single(b=>Equals(b.Content,"Next: Preview & Create →")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var editor=(NativePlacementWindow)typeof(IFCInfoWindow).GetField("embeddedPlacement",flags).GetValue(main);
+        Assert(tabs.SelectedIndex==3 && editor!=null && Equals(((TabItem)tabs.Items[3]).Header,"Preview & Create"),"Family placement is embedded in the main Preview & Create tab");
+        var mn=Descendants(main).OfType<FrameworkElement>().ToList();Assert(mn.OfType<TabControl>().Single(t=>t.Name=="NativeConfirmationTabs").Template!=null,"Embedded Family confirmation hides nested tab headers");
+        mn.OfType<TextBox>().Single(t=>t.Name=="NativeRotation").Text="45";
+        if(output!=null)Render(main,output,"family-preview-embedded.png",1500,900);
+        mn.OfType<Button>().Single(b=>b.Name=="ReviewNativeSettings").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(tabs.SelectedIndex==4 && ((TabItem)tabs.Items[4]).Content!=null && mn.OfType<Button>().Single(b=>b.Name=="CreateNative").Visibility==Visibility.Visible,"Family Review & Create is a main tab and exposes Create only there");
+        if(output!=null)Render(main,output,"family-review-embedded.png",1500,900);
+        mn.OfType<Button>().Single(b=>b.Name=="BackNativeSettings").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(tabs.SelectedIndex==3 && Descendants(main).OfType<TextBox>().Single(t=>t.Name=="NativeRotation").Text=="45","Back from Family review restores settings and rotation");
+        tabs.SelectedIndex=1;rows[0].IsSelected=false;rows[1].IsSelected=true;tabs.SelectedIndex=3;
+        var refreshed=(NativePlacementWindow)typeof(IFCInfoWindow).GetField("embeddedPlacement",flags).GetValue(main);
+        Assert(refreshed!=null && !ReferenceEquals(refreshed,editor) && tabs.SelectedIndex==3,"Changing checked Family sources rebuilds placement settings");
+        var nn=Descendants(main).OfType<FrameworkElement>().ToList();nn.OfType<Button>().Single(b=>b.Name=="ReviewNativeSettings").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));nn.OfType<Button>().Single(b=>b.Name=="CreateNative").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(main.Replacement!=null && main.Replacement.SourceIds.SequenceEqual(new[]{"102"}) && main.Replacement.Kind=="Family","Main Family flow submits only the current checked sources, without placing elements in the test");
+    }
+
     private static void RenderServiceAndSlope(string output)
     {
         Directory.CreateDirectory(output);
@@ -381,7 +484,7 @@ internal static class Program
                 new List<ReplacementTypeOption>{matching,other},levels,null,(long)category,category.ToString(),(file,id)=>new List<ReplacementTypeOption>());
             var nodes=Descendants(window).OfType<FrameworkElement>().ToList();
             var target=nodes.OfType<ComboBox>().Single(c=>c.Name=="TargetType");
-            Assert(target.Items.Count==1 && ((ReplacementTypeOption)target.SelectedItem).CategoryId==(long)category,"Expanded family placement only offers a type in the source category: "+category);
+            Assert(target.Items.OfType<ReplacementTypeOption>().Count(t=>t.Id>0)==1 && ((ReplacementTypeOption)target.SelectedItem).CategoryId==(long)category,"Expanded family placement only offers a type in the source category: "+category);
             Assert(nodes.OfType<Button>().Single(b=>b.Name=="CreateNative").IsEnabled,"A loaded compatible family and level allow placement setup: "+category);
             window.Close();
             window=new NativePlacementWindow(new List<AirTerminalRow>{new AirTerminalRow{ElementId="1"}},new List<ReplacementTypeOption>{other},levels,null,(long)category,category.ToString(),(file,id)=>new List<ReplacementTypeOption>());
@@ -720,6 +823,7 @@ internal static class Program
     {
         try
         {
+            if(args.Length>=1 && args[0]=="--test-family-ui"){TestFamilyPlacementUi(args.Length==2?Path.GetFullPath(args[1]):null);TestFamilyAuto(args.Length==2?Path.GetFullPath(args[1]):null);TestFamilyLoader();TestExpandedFamilyCategories();Console.WriteLine("PASS: "+checks+" family UI checks; no windows shown or model operations.");return 0;}
             if(args.Length==2 && args[0]=="--render-service-slope"){RenderServiceAndSlope(Path.GetFullPath(args[1]));Console.WriteLine("Rendered four service/slope previews without showing windows.");return 0;}
             if(args.Length==2 && args[0]=="--render-settings") {
                 TestUnifiedSettings(Path.GetFullPath(args[1]));Console.WriteLine("PASS: "+checks+" layout checks; rendered without showing windows.");return 0;

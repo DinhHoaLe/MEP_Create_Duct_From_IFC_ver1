@@ -10,6 +10,8 @@ namespace IFCInfo
         public long LevelId { get; set; }
         public Dictionary<string,long> SourceLevelIds {get;set;}=new Dictionary<string,long>();
         public double RotationDegrees { get; set; }
+        public string VerticalPositionMode {get;set;}="Follow IFC";
+        public double VerticalOffsetMm {get;set;}
         public List<string> SourceIds { get; set; }
         public string Kind { get; set; } = "Family";
         public long SystemTypeId { get; set; }

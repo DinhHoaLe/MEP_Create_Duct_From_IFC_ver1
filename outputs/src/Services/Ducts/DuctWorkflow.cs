@@ -28,7 +28,7 @@ namespace IFCInfo
             window.ParameterTypes=()=>SpecUtils.GetAllSpecs().Concat(new[]{SpecTypeId.String.Text,SpecTypeId.Int.Integer,SpecTypeId.Number,SpecTypeId.Boolean.YesNo,SpecTypeId.Length}).Distinct().Select(id=>new ParameterOption {Id=id.TypeId,Name=LabelUtils.GetLabelForSpec(id),DataKind=DuctParameterMapping.Kind(id),Discipline=UnitUtils.IsMeasurableSpec(id)?LabelUtils.GetLabelForDiscipline(UnitUtils.GetDiscipline(id)):"Common"}).OrderBy(x=>x.Name).ToList();
             window.ParameterGroups=()=>ParameterUtils.GetAllBuiltInGroups().Select(id=>new ParameterOption{Id=id.TypeId,Name=LabelUtils.GetLabelForGroup(id)}).OrderBy(x=>x.Name).ToList();
             window.CreateParameter=(name,type,group,binding)=> {
-                if(window.SelectedCategory==null || !window.CanMapLineParameters)throw new InvalidOperationException("Select Ducts, Pipes, Cable Trays or Conduits before creating parameters.");
+                if(window.SelectedCategory==null || !window.CanMapParameters)throw new InvalidOperationException("Select a supported Line or Family Instance category before creating parameters.");
                 if(string.IsNullOrWhiteSpace(name) || name.IndexOfAny(new[]{(char)92,'/',':','{','}','[',']','|',';','<','>','?'})>=0)throw new InvalidOperationException("Enter a valid parameter name.");
                 string state=DuctParameterMapping.Check(doc,name,parameterCategory());
                 if(state!="Missing" && state!="Parameter is not bound to selected category")throw new InvalidOperationException("This parameter name already exists or is not available: "+state);

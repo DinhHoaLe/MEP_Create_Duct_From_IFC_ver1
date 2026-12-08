@@ -14,6 +14,7 @@ namespace IFCInfo
         internal bool IsReview => Task == "Review / Compare";
         internal bool IsTransfer => Task == "Transfer parameters";
         internal bool IsUpdate => Task == "Update from IFC";
+        internal bool IsCreate => !IsReview && !IsTransfer && !IsUpdate;
         internal bool IsAvailable => Discipline == "MEP" && (!(IsTransfer || IsUpdate) || Kind == "Line");
         internal string Summary => Task + " / " + Discipline + " / " + (Kind == "Family" ? "Family Instance" : Kind);
         internal DashboardSelection Copy() => new DashboardSelection { Task=Task, Discipline=Discipline, Kind=Kind };

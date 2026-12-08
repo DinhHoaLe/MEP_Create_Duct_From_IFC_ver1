@@ -1,5 +1,13 @@
 CREATE DUCT FROM IFC - ADD-IN MANAGER, REVIT 2023
 
+Latest UI consistency fix: Vertical position now uses the same full-size icon/title/help text/selector layout as the other Family placement fields. Build: 0 warnings/errors.
+
+Latest Family elevation update: Family placement offers Follow IFC, Elevation from Level (level-based families), or Offset from Host (hosted/work-plane families). Enter offsets in millimetres; final review shows the selected vertical setting. Build has 0 warnings/errors. Validate actual family parameter behavior in Revit before production use.
+
+Latest Family selection update: choose the target Family first, then choose a Type filtered to that Family. Search matches family and type names, Follow IFC is retained, and final review shows Family and Type in separate columns. Revit 2023 Release build: 0 warnings/errors. Live Revit acceptance remains required.
+
+Latest Family parameter update: Create / MEP / Family Instance now supports IFC-property-to-Revit-parameter mapping. Mappings are validated on the Parameters tab, bound to the selected Family category when needed, and written to each placed instance. Type-bound mappings reject conflicting IFC values for instances sharing a target type. The Family Review & Create tab displays the mapping count. Update/Transfer of existing Family Instances is not included; existing-element parameter updates remain limited to tracked Line categories. Revit 2023 Release build: 0 warnings/errors. In-Revit acceptance with a real model is still required.
+
 Latest main-tab/service update: All four line categories use Source > Elements > Parameters > Preview & Create > Review & Create as five MAIN tabs. Final review is not a nested tab; Create is available only there. Cable Tray Auto has an explicit Follow IFC / Use shared service selector and resolved service text in each right-hand group. Missing source service leaves the native default unchanged. Manual choices are retained across mode changes. Build: zero warnings/errors; 371 WPF checks pass outside Revit. Live Revit acceptance remains pending.
 
 Latest confirmation changes: In Pipe/CT/Conduit preview, finish Settings, then open Review & Create. The final tab contains source and target type/system/service/level information plus the parameter mapping count. Create is available only there; unresolved choices block it. Auto fields explicitly show Follow IFC -> matched result, or a no-match message. Follow IFC does not silently select an unrelated sole type/system. Choose a shared project type/system or use Manual if the source name cannot be matched. Build: zero warnings/errors; 365 WPF checks passed outside Revit. Live model acceptance remains pending.

@@ -1,5 +1,19 @@
 ﻿# MEP_Create_Duct_From_IFC_ver1
 
+### Family Auto/Manual và Follow IFC — 28/11/2026
+
+Family có Setup mode Manual/Auto, Follow IFC cho Family/Type và Level. Auto resolve riêng từng nguồn, hoặc áp dụng một project type/level chung; Manual giữ lựa chọn khi đổi mode. Type thiếu/trùng, level chưa resolve hoặc khác placement method sẽ chặn Create và báo rõ. Công cụ không tự tạo type/level thiếu. Review và backend dùng mapping type/level theo từng source.
+
+Release Revit2023: 0 lỗi/cảnh báo, 53 Family checks và 91 Line checks PASS; chưa đặt Family thật trong Revit. Xem `outputs/FAMILY_UI_VERIFICATION.md`, ảnh `outputs/verification/family-auto/`. Các phần bên dưới là lịch sử giai đoạn trước.
+
+
+### UI đặt Family đồng bộ Create Line — 28/11/2026
+
+Family placement is embedded in the main Preview & Create / Review & Create tabs. The Parameters tab supports IFC-to-Revit mapping for supported Family Instance categories as well as Line categories. Mapped project parameters are bound to the selected source category and values are written to each placed instance; Type mappings require consistent values for instances sharing a target type. Update/Transfer of existing elements remains limited to tracked Line categories.
+
+Release Revit2023: 0 lỗi/cảnh báo; 32 Family UI checks và 91 kiểm tra Line hồi quy PASS. Ảnh và chi tiết xem `outputs/FAMILY_UI_VERIFICATION.md`. Chưa thử đặt Family thật trong Revit ở lượt này.
+
+
 ### Service Type danh sách đã fill và Pipe slope — 25/11/2026
 
 Cable Tray Manual chọn trực tiếp Service Type đã có từ model/IFC; Enter new… hiện ô nhập phía dưới, Keep native default là lựa chọn riêng. Manual không còn mục Follow IFC/Manual value. Auto hiển thị Service Type/Type/Level đã resolve trong selector bị khóa; đổi về Manual giữ giá trị cũ. Pipe Elements có cột Slope (%) từ đường tâm: ống đứng hiện Vertical, không đọc được hiện Unavailable. Release Revit2023 build 0 lỗi/cảnh báo, 91 kiểm tra PASS và MCP chỉ đọc 10 Pipe thật. Chi tiết: outputs/LEVEL_CABLE_VERIFICATION.md. Hướng dẫn cũ bên dưới là lịch sử trước lần cập nhật này.

@@ -33,6 +33,8 @@ namespace IFCInfo
                     Label=type.FamilyName+" : "+type.Name,Kind="Unsupported",Placement="This category requires a specialized builder that is not available in this version." };
                 if (type is FamilySymbol symbol)
                 {
+                    option.FamilyName=symbol.FamilyName;
+                    option.TypeName=symbol.Name;
                     var placement=symbol.Family.FamilyPlacementType;
                     option.Kind="Family";
                     option.PlacementMode=placement.ToString();

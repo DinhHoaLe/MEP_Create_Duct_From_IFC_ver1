@@ -14,7 +14,7 @@ namespace IFCInfo
   readonly ObservableCollection<string> targetChoices=new ObservableCollection<string>();
   readonly HashSet<string> proposedTargets=new HashSet<string>();
   readonly TextBlock status=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(8)};
-  readonly CheckBox createMissing=new CheckBox {Content="Create missing Text instance parameters during element creation",Margin=new Thickness(6,12,6,12)};
+  readonly CheckBox createMissing=new CheckBox {Content="Create missing project parameters during element creation",Margin=new Thickness(6,12,6,12)};
   readonly DataGrid grid;
  readonly TextBlock selectionSummary=new TextBlock {Margin=new Thickness(6),TextWrapping=TextWrapping.Wrap};
   internal Func<List<AirTerminalRow>> Sources;
@@ -24,13 +24,14 @@ namespace IFCInfo
   internal Func<string,string> CheckTarget; internal Action<string,string,string,string> CreateParameter; internal Func<List<ParameterOption>> Types,Groups,Catalog;
   internal Func<List<AirTerminalRow>,List<IfcParameterMapping>,string> Transfer;
   internal Func<List<AirTerminalRow>,List<IfcParameterMapping>,List<ParameterValuePreview>> Preview;
+  internal Func<bool> TransferAvailable;
   internal ParameterMappingPanel()
   {
    Margin=new Thickness(16);
    var top=new StackPanel();SetDock(top,Dock.Top);Children.Add(top);
 
    top.Children.Add(selectionSummary);
-   top.Children.Add(new TextBlock {Text="Optional: create line elements without adding parameters, or configure the values to transfer below.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(6)});
+   top.Children.Add(new TextBlock {Text="Optional: create elements without adding parameters, or map IFC properties to Revit parameters below.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(6)});
    var toolbar=new WrapPanel{Name="ParameterTools"};top.Children.Add(toolbar);
    var refresh=IFCInfoWindow.IconButton("Refresh parameters","M20,8 A8,8 0 1 0 20,16 M20,3 L20,9 L14,9");
    refresh.Name="RefreshParameterTools";refresh.Margin=new Thickness(6);refresh.Click+=(s,e)=>Refresh();toolbar.Children.Add(refresh);
@@ -41,7 +42,7 @@ namespace IFCInfo
        {"Import parameter CSV…",ImportParameterCsv},{"Export selected IFC CSV…",ExportSelectedParameterCsv},{"Export CSV template…",ExportParameterCsvTemplate}});
    AddActionMenu(toolbar,"Presets","Save or load a reusable mapping configuration",new Dictionary<string,Action>{
        {"Save mapping preset…",SaveMappingPreset},{"Load mapping preset…",LoadMappingPreset}});
-   AddActionMenu(toolbar,"Values","Preview values or update tracked line elements",new Dictionary<string,Action>{
+   AddActionMenu(toolbar,"Values","Preview mapped IFC values or update tracked line elements",new Dictionary<string,Action>{
        {"Preview values…",PreviewValues},{"Update existing elements",TransferExisting}});
 
    var messageScroll=new ScrollViewer {Content=status,MaxHeight=115,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};top.Children.Add(messageScroll);
@@ -104,17 +105,19 @@ namespace IFCInfo
        candidate.DataKind==SuggestedType(row.SourceType) && CheckTarget?.Invoke(target)=="Ready";
   }
   static void AddButton(Panel panel,string text,Action action){var b=IFCInfoWindow.Button(text,false);b.Margin=new Thickness(6);b.Click+=(s,e)=>action();panel.Children.Add(b);}
-  static void AddActionMenu(Panel panel,string title,string description,Dictionary<string,Action> actions)
+  void AddActionMenu(Panel panel,string title,string description,Dictionary<string,Action> actions)
   {
    var button=IFCInfoWindow.Button(title+" ▾",false);button.Name="ParameterMenu"+title;button.Margin=new Thickness(6);button.ToolTip=description;
    var menu=new ContextMenu{Background=IFCInfoWindow.Brush("#FFFFFF"),Foreground=IFCInfoWindow.Brush("#37322B"),FontSize=13};
+   MenuItem transferItem=null;
    foreach(var action in actions)
    {
     var item=new MenuItem{Header=action.Key,ToolTip=action.Key,Padding=new Thickness(10,7,10,7)};
     item.Click+=(s,e)=>action.Value();menu.Items.Add(item);
+    if(title=="Values" && action.Key=="Update existing elements")transferItem=item;
    }
    button.ContextMenu=menu;
-   button.Click+=(s,e)=>{menu.PlacementTarget=button;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;menu.IsOpen=true;};
+   button.Click+=(s,e)=>{if(transferItem!=null)transferItem.Visibility=TransferAvailable?.Invoke()==false?Visibility.Collapsed:Visibility.Visible;menu.PlacementTarget=button;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;menu.IsOpen=true;};
    panel.Children.Add(button);
   }
   internal static string SuggestedType(string sourceType)

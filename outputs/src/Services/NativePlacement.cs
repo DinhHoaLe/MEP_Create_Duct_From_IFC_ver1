@@ -36,6 +36,11 @@ namespace IFCInfo
                     throw new InvalidOperationException("Source " + sourceId + " no longer exists or belongs to a different category. Reload the IFC source list.");
             }
             var symbol=type as FamilySymbol;
+            if(symbol!=null)foreach(var id in request.SourceIds) {
+                var mapped=request.SourceTypeIds.TryGetValue(id,out long mappedTypeId)?doc.GetElement(ElementIds.Create(mappedTypeId)) as FamilySymbol:symbol;
+                if(mapped==null||mapped.Category?.Id!=symbol.Category?.Id||mapped.Family.FamilyPlacementType!=symbol.Family.FamilyPlacementType)throw new InvalidOperationException("Mapped families require the same category and placement method. Split the selection into separate runs.");
+                if(request.SourceLevelIds.TryGetValue(id,out long mappedLevelId)&&!(doc.GetElement(ElementIds.Create(mappedLevelId)) is Level))throw new InvalidOperationException("A mapped reference level no longer exists.");
+            }
             Reference hostReference=null; PlanarFace hostFace=null; Element host=null;
             if (symbol!=null && (symbol.Family.FamilyPlacementType==FamilyPlacementType.OneLevelBasedHosted || symbol.Family.FamilyPlacementType==FamilyPlacementType.WorkPlaneBased))
             {
@@ -50,8 +55,6 @@ namespace IFCInfo
                     var data=e.GetEntity(schema); if (data.IsValid()) existing.Add(data.Get<string>(schema.GetField("SourceKey")));
                 }
             var reports=new List<DuctRunRow>(); var created=new List<ElementId>();
-            if(request.ParameterMappings.Count>0 && !SupportedCategories.IsLine(request.SourceCategoryId))
-                throw new InvalidOperationException("Parameter transfer during placement supports line categories only.");
             var selectedRows=window.AirTerminals.Where(r=>request.SourceIds.Contains(r.ElementId)).ToList();
             foreach(var map in request.ParameterMappings)
                 if(DuctParameterMapping.IsTypeTarget(doc,map.Target) || map.CreateMissing && map.ParameterBinding=="Type")
@@ -76,19 +79,20 @@ namespace IFCInfo
                             if(placementType==null || placementType.Category?.Id.Number()!=request.SourceCategoryId)throw new InvalidOperationException("The mapped target type no longer exists or has a different category.");
                             if(placementType is PipeType && !(doc.GetElement(ElementIds.Create(request.SystemTypeId)) is PipingSystemType))throw new InvalidOperationException("The mapped piping system type is invalid.");
                             var source=linked.GetElement(ElementIds.Create(long.Parse(id)));
+                            var placementSymbol=placementType as FamilySymbol;
                             var placementLevel=request.SourceLevelIds.TryGetValue(id,out long levelId)?doc.GetElement(ElementIds.Create(levelId)) as Level:level;
                             if(placementLevel==null)throw new InvalidOperationException("The mapped target level no longer exists.");
                             if (source==null) throw new InvalidOperationException("Source not found.");
                             string key=link.UniqueId+"|"+(string.IsNullOrWhiteSpace(row.IfcGuid)?source.UniqueId:row.IfcGuid);
                             if (existing.Contains(key)) { report.Status="Skipped"; report.Reason="This source has already been created by the tool."; continue; }
                             var adaptivePoints=new List<XYZ>();
-                            if (symbol!=null && symbol.Family.FamilyPlacementType==FamilyPlacementType.Adaptive)
+                            if (placementSymbol!=null && placementSymbol.Family.FamilyPlacementType==FamilyPlacementType.Adaptive)
                             {
-                                int count=AdaptiveComponentFamilyUtils.GetNumberOfPlacementPoints(symbol.Family);
+                                int count=AdaptiveComponentFamilyUtils.GetNumberOfPlacementPoints(placementSymbol.Family);
                                 if (count<1) throw new InvalidOperationException("The adaptive family has no placement points.");
                                 for (int i=0;i<count;i++) adaptivePoints.Add(ui.Selection.PickPoint("Source "+id+": pick adaptive point "+(i+1)+"/"+count));
                             }
-                            else if (symbol!=null && (symbol.Family.FamilyPlacementType==FamilyPlacementType.CurveBased || symbol.Family.FamilyPlacementType==FamilyPlacementType.CurveDrivenStructural) && !(source.Location is LocationCurve))
+                            else if (placementSymbol!=null && (placementSymbol.Family.FamilyPlacementType==FamilyPlacementType.CurveBased || placementSymbol.Family.FamilyPlacementType==FamilyPlacementType.CurveDrivenStructural) && !(source.Location is LocationCurve))
                             {
                                 try { Path(source,link.GetTotalTransform(),row); }
                                 catch (Exception)
@@ -101,10 +105,10 @@ namespace IFCInfo
                             Element placed=null;
                             DuctCreation.RunTransaction(doc,"IFC - Place "+id,()=>
                             {
-                                if (symbol!=null)
-                                    placed=CreateFamily(doc,source,link.GetTotalTransform(),row,symbol,level,request,hostReference,hostFace,host,adaptivePoints);
+                                if (placementSymbol!=null)
+                                    placed=CreateFamily(doc,source,link.GetTotalTransform(),row,placementSymbol,placementLevel,request,hostReference,hostFace,host,adaptivePoints);
                                 else if (request.Kind=="Wall" || request.Kind=="Floor" || request.Kind=="Roof")
-                                    placed=NativeBuildingPlacement.Create(doc,source,link.GetTotalTransform(),type,level,request.Kind);
+                                    placed=NativeBuildingPlacement.Create(doc,source,link.GetTotalTransform(),placementType,placementLevel,request.Kind);
                                 else placed=CreateCurve(doc,source,link.GetTotalTransform(),row,placementType,placementLevel,request);
                                 if (placed==null) throw new InvalidOperationException("Revit did not return a new element.");
                                 if (placed.Category?.Id!=type.Category?.Id) throw new InvalidOperationException("The resulting category does not match the selected type.");
@@ -213,6 +217,12 @@ namespace IFCInfo
         {
             if (!symbol.IsActive) { symbol.Activate(); doc.Regenerate(); }
             var placement=symbol.Family.FamilyPlacementType;
+            if(request.VerticalPositionMode=="Elevation from Level" && placement!=FamilyPlacementType.OneLevelBased && placement!=FamilyPlacementType.TwoLevelsBased)
+                throw new InvalidOperationException("Elevation from Level is only supported by one-level and two-level families.");
+            if(request.VerticalPositionMode=="Offset from Host" && placement!=FamilyPlacementType.OneLevelBasedHosted && placement!=FamilyPlacementType.WorkPlaneBased)
+                throw new InvalidOperationException("Offset from Host is only supported by hosted and work-plane families.");
+            if(request.VerticalPositionMode!="Follow IFC" && request.VerticalPositionMode!="Elevation from Level" && request.VerticalPositionMode!="Offset from Host")
+                throw new InvalidOperationException("Unknown vertical positioning mode.");
             if (placement==FamilyPlacementType.Adaptive)
             {
                 var adaptive=AdaptiveComponentInstanceUtils.CreateAdaptiveComponentInstance(doc,symbol);
@@ -228,6 +238,8 @@ namespace IFCInfo
                 local=box.Transform.OfPoint((box.Min+box.Max)*0.5);
             }
             var point=transform.OfPoint(local);
+            if(request.VerticalPositionMode=="Elevation from Level")
+                point=new XYZ(point.X,point.Y,level.ProjectElevation+UnitUtils.ConvertToInternalUnits(request.VerticalOffsetMm,UnitTypeId.Millimeters));
             double angle=request.RotationDegrees*Math.PI/180;
             FamilyInstance instance;
             var structure=symbol.Category.Id.Number()==(long)BuiltInCategory.OST_StructuralFraming ? StructuralType.Beam :
@@ -246,8 +258,8 @@ namespace IFCInfo
                 if (projection==null || !face.IsInside(projection.UVPoint)) throw new InvalidOperationException("The source location is outside the selected host face.");
                 point=projection.XYZPoint;
             }
-            if (placement==FamilyPlacementType.WorkPlaneBased) return doc.Create.NewFamilyInstance(hostRef,point,Math.Cos(angle)*face.XVector+Math.Sin(angle)*face.YVector,symbol);
-            if (placement==FamilyPlacementType.OneLevelBasedHosted) instance=doc.Create.NewFamilyInstance(point,symbol,host,level,structure);
+            if (placement==FamilyPlacementType.WorkPlaneBased) instance=doc.Create.NewFamilyInstance(hostRef,point,face.XVector,symbol);
+            else if (placement==FamilyPlacementType.OneLevelBasedHosted) instance=doc.Create.NewFamilyInstance(point,symbol,host,level,structure);
             else if (placement==FamilyPlacementType.OneLevelBased || placement==FamilyPlacementType.TwoLevelsBased)
                 instance=doc.Create.NewFamilyInstance(point,symbol,level,structure);
             else throw new InvalidOperationException("Unsupported family placement: "+placement);
@@ -262,6 +274,8 @@ namespace IFCInfo
             }
             else if (placement==FamilyPlacementType.OneLevelBased && instance.Location is LocationPoint actual)
                 ElementTransformUtils.MoveElement(doc,instance.Id,point-actual.Point);
+            if(request.VerticalPositionMode=="Offset from Host")
+                SetDouble(instance,BuiltInParameter.INSTANCE_FREE_HOST_OFFSET_PARAM,UnitUtils.ConvertToInternalUnits(request.VerticalOffsetMm,UnitTypeId.Millimeters));
             if (Math.Abs(angle)>1e-10) ElementTransformUtils.RotateElement(doc,instance.Id,Line.CreateUnbound(point,face?.FaceNormal??XYZ.BasisZ),angle);
             return instance;
         }

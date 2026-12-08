@@ -1,4 +1,18 @@
-﻿## 2026-11-25 — Filled service values and Pipe slope
+﻿## 2026-11-28 — Family Auto/Manual and Follow IFC
+
+- Add Auto/Manual plus Follow IFC for Family/Type and Level. Auto resolves per source; shared project overrides remain available. Mode switches preserve Manual choices.
+- Match supported loaded Family types in the same category, prioritize qualified IFC family/type, block missing/ambiguous matches and mixed placement methods. No automatic type/level creation.
+- Review and request carry per-source type/level mappings. Placement uses mapped FamilySymbol/Level and preflights category/placement compatibility before host picking.
+- Build 0 warnings/errors; 53 Family and 91 Line checks PASS; offscreen previews inspected. Native placement runtime still requires user acceptance.
+
+## 2026-11-28 — Family placement matches Create Line UI
+
+- Embed native Family settings into the main Preview & Create and Review & Create tabs; remove the separate placement popup/dark banner.
+- Use shared field/card styling for Family/Type, Level and Rotation; retain category filtering, family loading and conditional placement controls.
+- Gate Create behind final review; preserve settings on Back and invalidate on source selection/link/category changes. Keep placement backend and Family parameter-mapping limitations unchanged.
+- Release 2023 build 0 warnings/errors; 32 Family checks and 91 Line regression checks PASS. Two offscreen main-window previews inspected; no live model operations.
+
+## 2026-11-25 — Filled service values and Pipe slope
 
 - Replace the per-group Follow IFC/Manual value policy menu with actual filled Service Type choices plus Enter new… and explicit Keep native default. Keep Auto resolved selectors separate and restore Manual choices without changing them.
 - Collect host Cable Tray service strings and combine with IFC source values. No Revit SystemType is created for free-text service data.
@@ -146,3 +160,27 @@
 Historical verification: IFCInfo/UiPreview/CadInspection Release builds with no errors/warnings; reader 13, coverage 19, enhancements 25 and UI 26 (83 total). The external CADMEP file was unavailable, so seven optional checks were not rerun. Six synthetic DXF CLI checks passed. Settings/results were rendered and visually inspected at normal/compact sizes.
 
 Live model creation/updates, fitting routing, hosts, worksharing, RVT save, rollback and Undo remained pending. Large-model performance was not measured. Building did not install a DLL into Revit.
+## 2026-12-08 — Family Instance parameter mapping
+
+- Enable Parameters for Create / MEP / Family Instance categories, including project parameter creation and IFC property mapping.
+- Carry confirmed mappings into native Family placement, bind new project parameters to the selected Family category and write mapped values to each placed instance. Check Type mappings for conflicting IFC values per target type.
+- Keep existing-element parameter updates limited to supported Line categories; hide that action for Family Instance workflows. Show the mapping count in Family placement review.
+- Revit 2023 build performed; Family placement and parameter writes still require in-Revit acceptance with a real model.
+
+## 2026-12-08 — Separate Family and Type selectors
+
+- Replace the combined Family / Type dropdown in native Family placement with dependent Family and Type selectors. Selecting a Family filters the Type list to that Family; Follow IFC remains available for each selector pair.
+- Add explicit Family and Type columns to final placement review, keep search across family/type names and keep the .rfa loader beside Family selection.
+- Revit 2023 Release build: 0 warnings/errors. Live visual and placement acceptance remains pending.
+
+## 2026-12-08 — Family elevation and host offset
+
+- Add a vertical-position selector to Family placement: Follow IFC, Elevation from Level for level-based families, and Offset from Host for hosted/work-plane families. Offset values are entered in millimetres.
+- Apply Elevation from Level relative to the resolved target level. Apply Offset from Host through the Revit host-offset parameter after the instance is placed; unsupported modes are rejected by the placement service.
+- Include the selected vertical mode/value in final placement review. Revit 2023 Release build: 0 warnings/errors; in-Revit placement validation remains pending.
+
+## 2026-12-08 — Consistent Family vertical-position field
+
+- Use the same full-size icon, title, description and ComboBox layout for Vertical position as the other Family placement fields; remove its compact presentation.
+- Revit 2023 Release build: 0 warnings/errors.
+

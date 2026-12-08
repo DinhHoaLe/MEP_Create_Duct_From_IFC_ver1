@@ -5,6 +5,8 @@ namespace IFCInfo
     {
         public long Id { get; set; }
         public string Label { get; set; }
+        public string FamilyName { get; set; }
+        public string TypeName { get; set; }
         public string Placement { get; set; }
         public bool Supported { get; set; }
         public bool NeedsHost { get; set; }
