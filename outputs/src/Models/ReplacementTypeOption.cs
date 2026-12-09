@@ -14,6 +14,7 @@ namespace IFCInfo
         public string CategoryName { get; set; }
         public string Kind { get; set; } = "Family";
         public string PlacementMode { get; set; }
+        public string FittingKind {get;set;}="Unknown";
         public override string ToString()
         {
             return Label;

@@ -21,6 +21,8 @@ namespace IFCInfo
             (long)BuiltInCategory.OST_TelephoneDevices,(long)BuiltInCategory.OST_NurseCallDevices,
             (long)BuiltInCategory.OST_GenericModel};
         internal static bool IsLine(long id)=>Lines.Contains(id);
+        internal static bool IsFitting(long id)=>id==(long)BuiltInCategory.OST_DuctFitting || id==(long)BuiltInCategory.OST_PipeFitting || id==(long)BuiltInCategory.OST_CableTrayFitting || id==(long)BuiltInCategory.OST_ConduitFitting;
+        internal static string Kind(long id)=>IsLine(id)?"Line":IsFitting(id)?"Fitting":"Family";
         internal static bool Contains(long id)=>Lines.Contains(id)||Families.Contains(id);
     }
 }

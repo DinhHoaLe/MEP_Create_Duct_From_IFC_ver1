@@ -17,7 +17,7 @@ namespace IFCInfo
         internal DashboardSelection DashboardChoice {get;set;}
         internal bool DashboardRequested {get;private set;}
         internal bool CanMapParameters=>SelectedCategory==null || SupportedCategories.IsLine(SelectedCategory.Id) ||
-            DashboardChoice?.IsCreate==true && DashboardChoice.Kind=="Family" && SupportedCategories.Contains(SelectedCategory.Id);
+            DashboardChoice?.IsCreate==true && (DashboardChoice.Kind=="Family"||DashboardChoice.Kind=="Fitting") && SupportedCategories.Contains(SelectedCategory.Id);
         private FrameworkElement WorkflowSteps(int active,bool[] ready=null)
         {
             string[] labels=DashboardChoice==null?new[]{"Source","Elements","Parameters","Preview\n& Create","Review\n& Create"}:DashboardChoice.IsReview?new[]{"Source","Elements"}:
@@ -345,7 +345,7 @@ namespace IFCInfo
             var refreshSource=Button("Refresh",false);refreshSource.Name="RefreshAllSources";refreshSource.HorizontalAlignment=HorizontalAlignment.Right;
             refreshSource.ToolTip="Reload IFC links, source categories, model comparisons and project catalogs. Retain review drafts for the same link.";
             DockPanel.SetDock(refreshSource,Dock.Right);sourceHeader.Children.Add(refreshSource);sourceHeader.Children.Add(sourceTitle);
-            var description = Text("Choose a link and check one or more Line / Family categories. Review elements by category in the next step.", 15, "#716B63");
+            var description = Text("Choose a link and check one or more Line / Family / Fitting categories. Review elements by category in the next step.", 15, "#716B63");
             description.Margin = new Thickness(0, 8, 0, 0);
             sourceFields.Children.Add(description);
             var linkBox = UiDesign.Field(sourceFields, "IFC link", "Select the source IFC model link", "Select IFC link...", false,true);
@@ -445,7 +445,7 @@ namespace IFCInfo
                 if(DashboardChoice!=null)
                 {
                     Title="IFC to Revit — "+DashboardChoice.Summary;
-                    description.Text="Choose a link and check "+(DashboardChoice.Kind=="Family"?"Family Instance":"Line")+" categories for "+DashboardChoice.Task+".";
+                    description.Text="Choose a link and check "+(DashboardChoice.Kind=="Family"?"Family Instance":DashboardChoice.Kind)+" categories for "+DashboardChoice.Task+".";
                     if(DashboardChoice.IsUpdate)settingsTab.Header="Update Ducts";
                     if(DashboardChoice.IsTransfer)settingsTab.Visibility=Visibility.Collapsed;
                     if(DashboardChoice.IsReview){parametersTab.IsEnabled=false;settingsTab.IsEnabled=false;finalReviewTab.Visibility=Visibility.Collapsed;}
@@ -778,6 +778,12 @@ namespace IFCInfo
                     ElementStyle = cellText
                 });
             }
+            if(SelectedCategory!=null && SupportedCategories.IsFitting(SelectedCategory.Id))
+            {
+                var fittingStyle=new Style(typeof(TextBlock),cellText);
+                fittingStyle.Setters.Add(new Setter(TextBlock.ToolTipProperty,new System.Windows.Data.Binding("FittingKindDetail")));
+                table.Columns.Insert(3,new DataGridTextColumn{Header="Fitting type",Binding=new System.Windows.Data.Binding("FittingKind"),IsReadOnly=true,Width=110,MinWidth=100,ElementStyle=fittingStyle});
+            }
             if(SelectedCategory?.Id==(long)Autodesk.Revit.DB.BuiltInCategory.OST_PipeCurves)
                 table.Columns.Add(new DataGridTextColumn{Header="Slope (%)",SortMemberPath="SlopePercent",Binding=new System.Windows.Data.Binding("Slope"),IsReadOnly=true,Width=new DataGridLength(90),MinWidth=85,ElementStyle=cellText});
             focusedSource=null; zoomSource.IsEnabled=false;
@@ -945,6 +951,7 @@ namespace IFCInfo
             searchLayout.Children.Add(placeholder);
             string filterMode="all";
             string filterExistence=null;
+            string filterFitting=null;
             refreshSelectionView=()=>
             {
                 if (!sourceView.IsEditingItem && !sourceView.IsAddingNew &&
@@ -959,7 +966,8 @@ namespace IFCInfo
                     var row=(AirTerminalRow)item;
                     return (filterMode=="all" || (filterMode=="selected" ? row.IsSelected : !row.IsSelected))
                         && (filterExistence==null || row.DuctExistence==filterExistence)
-                        && new[] { row.ElementId,row.Name,row.CategoryName }
+                        && (filterFitting==null || row.FittingKind==filterFitting)
+                        && new[] { row.ElementId,row.Name,row.CategoryName,row.FittingKind }
                         .Any(value=>(value??"").IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0);
                 };
                 queueProperties();
@@ -971,7 +979,7 @@ namespace IFCInfo
                 foreach(var option in new[] { new { Label="All",Mode="all" },new { Label="Checked",Mode="selected" },new { Label="Unchecked",Mode="unselected" } })
                 {
                     var item=new MenuItem { Header=option.Label,IsCheckable=true,IsChecked=filterMode==option.Mode && filterExistence==null };
-                    item.Click+=(a,b)=> { filterMode=option.Mode;filterExistence=null;SetIconButtonActive(filter,option.Mode!="all");applyFilter(); };
+                    item.Click+=(a,b)=> { filterMode=option.Mode;filterExistence=null;filterFitting=null;SetIconButtonActive(filter,option.Mode!="all");applyFilter(); };
                     menu.Items.Add(item);
                 }
                 if (CanCreateDucts)
@@ -984,6 +992,17 @@ namespace IFCInfo
                         existence.Items.Add(item);
                     }
                     menu.Items.Add(existence);
+                }
+                if(SelectedCategory!=null && SupportedCategories.IsFitting(SelectedCategory.Id))
+                {
+                    var kinds=new MenuItem{Header="Fitting type"};
+                    foreach(string kind in propertyRows.Select(r=>r.FittingKind).Distinct().OrderBy(k=>k))
+                    {
+                        var item=new MenuItem{Header=kind,IsCheckable=true,IsChecked=filterFitting==kind};
+                        item.Click+=(a,b)=>{filterFitting=kind;SetIconButtonActive(filter,true);applyFilter();};
+                        kinds.Items.Add(item);
+                    }
+                    menu.Items.Add(kinds);
                 }
                 filter.ContextMenu=menu;menu.PlacementTarget=filter;menu.IsOpen=true;
             };

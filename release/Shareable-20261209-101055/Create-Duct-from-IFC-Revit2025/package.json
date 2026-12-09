@@ -1,0 +1,17 @@
+{
+  "Product": "Create Duct from IFC",
+  "Variants": [
+    {
+      "SHA256": "5AA1C2D0BFD0C1881F35243A7D995DC048A35E2CD4B0E690F08325A2D6693361",
+      "RuntimeMajor": 8,
+      "Directory": "runtime-8"
+    },
+    {
+      "SHA256": "A39F46A54BF9E987A5A4D638217A543EBA2E93B8C7F7AA25DA299F8F3F70061A",
+      "RuntimeMajor": 10,
+      "Directory": "runtime-10"
+    }
+  ],
+  "RevitVersion": 2025,
+  "PackageVersion": "20261209-101055"
+}

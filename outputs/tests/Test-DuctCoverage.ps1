@@ -1,6 +1,23 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -Path "$PSScriptRoot/../src/Services/Ducts/DuctCoverage.cs", "$PSScriptRoot/../src/Models/AirTerminalRow.cs", "$PSScriptRoot/../src/Models/IfcTerminalSource.cs"
 $script:checks = 0
+$trackedRow=[IFCInfo.AirTerminalRow]::new()
+foreach($case in @(@('Unknown','Created — geometry unverified'),@('Not created','Created — geometry differs'),@('Partial overlap','Created — geometry differs'),@('Exact match','Exact match'),@('Size mismatch','Size mismatch'))) {
+    $trackedRow.ApplyDuctComparison('Not created','', [long[]]@(),[long[]]@())
+    $trackedRow.IsSelected=$true
+    $trackedRow.ApplyDuctComparison($case[0],'test geometry reason',[long[]]@(),[long[]]@(42))
+    if($trackedRow.DuctExistence -ne $case[1] -or $trackedRow.CanSelect -or $trackedRow.IsSelected){throw "Tracked source incorrectly selectable or labelled: $($case[0])"}
+    if(!$trackedRow.CorrespondingDuctIds.Contains(42) -or !$trackedRow.DuctExistenceDetail.Contains('42') -or !$trackedRow.DuctExistenceDetail.Contains('test geometry reason')){throw 'Lost target identity or geometry reason'}
+    $trackedRow.IsSelected=$true
+    if($trackedRow.IsSelected){throw 'Tracked source could be selected again'}
+    $script:checks++
+}
+$trackedRow.ApplyDuctComparison('Not created','No remaining target',[long[]]@(),[long[]]@())
+if(!$trackedRow.CanSelect -or $trackedRow.HasTrackedDuct -or $trackedRow.CorrespondingDuctIds.Count){throw 'Deleted target left stale tracking state'}
+$script:checks++
+$trackedRow.ApplyDuctComparison('Unknown','Unreadable IFC',[long[]]@(),[long[]]@())
+if($trackedRow.DuctExistence -ne 'Unknown' -or $trackedRow.HasTrackedDuct){throw 'Untracked unknown incorrectly labelled as created'}
+$script:checks++
 function Segment($id, $start, $end, $width = 2, $height = 1, $diameter = 0, $system = 7) {
     $s = [IFCInfo.DuctCoverage+Segment]::new()
     $s.Id = $id; $s.Start = @($start,0,0); $s.End = @($end,0,0)

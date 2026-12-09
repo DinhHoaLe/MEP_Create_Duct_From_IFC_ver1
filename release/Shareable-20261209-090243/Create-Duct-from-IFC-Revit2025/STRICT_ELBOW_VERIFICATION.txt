@@ -1,0 +1,52 @@
+STRICT IFC TWO-PORT ELBOWS
+
+Usage
+1. Create the two adjoining straight ducts from the same IFC link with this tool.
+2. Select Duct Fittings and the source elbows. Choose an unhosted, one-level
+   Revit family whose Part Type is Elbow and whose geometry matches the IFC.
+3. Follow IFC positioning is mandatory. Manual rotation and offset are disabled.
+4. Review and create. A successful row says Connected. A failed row explains
+   the reason and its fitting transaction is rolled back.
+
+Supported in this first implementation
+- Exactly two round or rectangular HVAC end connectors, same size.
+- IFC and target family each expose one closed solid body, with identifiable
+   filled planar end profiles. Hollow, mesh-only, multipart, oval, reducing,
+   hosted and adaptive fittings are rejected instead of approximated.
+- Exactly two unique, free ends on distinct tracked ducts from the same link.
+  IFC System Name and System Type must exist and match both tracked sources.
+- Target ducts must be straight and unpinned, with the same Revit system type.
+- Writable instance connector dimensions/angle may be adjusted. Bend radius
+  and other family dimensions are not guessed from parameter names.
+- Instance parameter transfer remains available; Type mappings are blocked.
+
+Validation and rollback
+- Resolve both possible port orders; accept a unique match, or equivalent
+  symmetric solutions with identical connector direction/system properties.
+- Verify position within 1 mm and connector normals/section roll within 0.1 deg.
+- Compare world-space body bounds within 1 mm and symmetric solid volume
+  difference within 0.1 percent of IFC volume. Boolean comparison failures fail.
+- Explicitly connect both pairs and verify direct reciprocal connections.
+- Verify existing duct endpoints, profile, type, system, level, workset and
+  other-end connections before and after transaction commit.
+- Parameter transfer is followed by another geometry/connection verification.
+- There is no bounding-box-centre placement fallback for Duct Fittings.
+- Existing source tracking still skips a source already created by the tool;
+  this does not automatically repair or replace previously misplaced fittings.
+- The separate automatic connections-between-new-ducts workflow is unchanged.
+
+Verification performed
+- 10 isolated rigid-alignment checks passed.
+- 6 offscreen strict-elbow UI checks passed.
+- 25 existing duct-enhancement checks passed.
+- Offscreen preview project builds with 0 warnings/errors against Revit 2023.
+- Existing --test-family-ui and --test-family-auto each fail an unrelated UI
+  expectation. Both failures also reproduce on isolated main commit 0f5ebd6.
+
+Live Revit acceptance remains pending (unit/build checks cannot certify it)
+- Round and rectangular elbows, horizontal, vertical and inclined.
+- Rotated/translated IFC link and correct family radius/angle/leg lengths.
+- Wrong family radius, ambiguous overlapping ends, occupied ends and mismatched
+  source systems must produce a failed row with no residual fitting.
+- Validate both physical connections in Revit, unchanged adjoining ducts,
+  downstream connections, parameter mappings, and Undo for the creation run.

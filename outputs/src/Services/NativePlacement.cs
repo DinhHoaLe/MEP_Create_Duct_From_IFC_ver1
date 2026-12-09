@@ -105,7 +105,9 @@ namespace IFCInfo
                             Element placed=null;
                             DuctCreation.RunTransaction(doc,"IFC - Place "+id,()=>
                             {
-                                if (placementSymbol!=null)
+                                if(placementSymbol!=null && SupportedCategories.IsFitting(request.SourceCategoryId))
+                                    placed=FittingPlacement.Create(row,placementSymbol,()=>CreateFamily(doc,source,link.GetTotalTransform(),row,placementSymbol,placementLevel,request,hostReference,hostFace,host,adaptivePoints));
+                                else if (placementSymbol!=null)
                                     placed=CreateFamily(doc,source,link.GetTotalTransform(),row,placementSymbol,placementLevel,request,hostReference,hostFace,host,adaptivePoints);
                                 else if (request.Kind=="Wall" || request.Kind=="Floor" || request.Kind=="Roof")
                                     placed=NativeBuildingPlacement.Create(doc,source,link.GetTotalTransform(),placementType,placementLevel,request.Kind);

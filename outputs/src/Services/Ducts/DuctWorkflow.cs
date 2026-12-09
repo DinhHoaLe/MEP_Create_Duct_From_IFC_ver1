@@ -54,7 +54,8 @@ namespace IFCInfo
                 var issues = new List<string>();
                 var existing = DuctCreation.ExistingKeys(doc);
                 var tracked = DuctCreation.TrackedDucts(doc);
-                foreach (var row in rows.Where(row => updating || row.CanSelect))
+                DuctExistenceChecker.Update(window,doc,link);
+                foreach (var row in rows)
                 {
                     try
                     {
@@ -65,7 +66,9 @@ namespace IFCInfo
                             throw new InvalidOperationException("Ducts can only be created from the IFC Ducts category.");
                         string key = link.UniqueId + "|" + (string.IsNullOrWhiteSpace(row.IfcGuid) ? source.UniqueId : row.IfcGuid);
                         if (!updating && existing.Contains(key))
-                            throw new InvalidOperationException("A duct has already been created from this source.");
+                            throw new InvalidOperationException(row.DuctExistence+". "+row.DuctExistenceDetail);
+                        if (!updating && !row.CanSelect)
+                            throw new InvalidOperationException(row.DuctExistence+". "+row.DuctExistenceDetail);
                         if (!updating && row.DuctExistence == "Partial overlap")
                             throw new InvalidOperationException("Partial overlap: resolve the overlap before creation to avoid duplicate ducts.");
                         if (updating && !tracked.ContainsKey(key)) continue;

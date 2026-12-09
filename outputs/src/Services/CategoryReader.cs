@@ -22,7 +22,7 @@ namespace IFCInfo
                     .Where(element => element.Category != null && SupportedCategories.Contains(element.Category.Id.Number()))
                     .GroupBy(element => element.Category.Id.Number())
                     .Select(group => new CategoryOption { Id = group.Key, Name = group.First().Category.Name,Count=group.Count(),
-                        Kind=SupportedCategories.IsLine(group.Key)?"Line":"Family" })
+                        Kind=SupportedCategories.Kind(group.Key) })
                     .OrderBy(category => category.Name).ToList();
             var previewCache=new Dictionary<long,IfcPreviewMesh>();
             window.LoadPreview = row =>
@@ -157,6 +157,7 @@ namespace IFCInfo
                             try {var path=DuctGeometryReader.Read(element,row.DuctSource);var delta=sourceTransform.OfPoint(path.End)-sourceTransform.OfPoint(path.Start);PipeSlope.Set(row,delta.X,delta.Y,delta.Z);}
                             catch(Exception ex) when(!(ex is OutOfMemoryException)){row.SlopeIssue=ex.Message;}
                         }
+                        if(SupportedCategories.IsFitting(category.Id))FittingTypeReader.ReadSource(element,row);
                         rows.Add(row);
                     }
                     window.AirTerminals = rows.OrderBy(row => row.SystemType).ThenBy(row => row.SystemName)

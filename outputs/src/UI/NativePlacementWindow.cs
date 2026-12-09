@@ -45,6 +45,8 @@ namespace IFCInfo
         public NativePlacementWindow(List<AirTerminalRow> rows,List<ReplacementTypeOption> types,List<ReplacementLevelOption> levels,
             List<ReplacementTypeOption> systems=null,long sourceCategoryId=0,string sourceCategoryName=null,Func<string,long,List<ReplacementTypeOption>> loadFamily=null)
         {
+            bool fitting=SupportedCategories.IsFitting(sourceCategoryId);
+            Func<ReplacementTypeOption,bool> allowed=t=>!fitting || rows.Any(r=>FittingClassification.Matches(r,t));
             Title="Preview & Create — Family placement";Width=1100;Height=760;MinWidth=900;MinHeight=460;
             MaxHeight=SystemParameters.WorkArea.Height;WindowStartupLocation=WindowStartupLocation.CenterOwner;ShowInTaskbar=false;
             FontFamily=new System.Windows.Media.FontFamily("Segoe UI");FontSize=14;Background=UiDesign.Background;
@@ -74,7 +76,7 @@ namespace IFCInfo
             var followLevel=new ReplacementLevelOption{Id=0,Label="Follow IFC — match name / elevation"};
             var sharedFamily=UiDesign.Field(options,"Family","Choose a target family, or follow each IFC source","Follow IFC",false,true);sharedFamily.Name="SharedNativeFamily";
             var sharedType=UiDesign.Field(options,"Type","Choose a type from the selected family","Follow IFC",false,true);sharedType.Name="SharedNativeType";sharedType.DisplayMemberPath="TypeName";
-            sharedFamily.ItemsSource=new[]{followFamily}.Concat(types.Where(t=>t.CategoryId==sourceCategoryId&&t.Kind=="Family"&&t.Supported).Select(FamilyNameOf).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n=>n,StringComparer.OrdinalIgnoreCase)).ToList();sharedFamily.SelectedItem=followFamily;
+            sharedFamily.ItemsSource=new[]{followFamily}.Concat(types.Where(t=>t.CategoryId==sourceCategoryId&&t.Kind=="Family"&&t.Supported&&allowed(t)).Select(FamilyNameOf).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n=>n,StringComparer.OrdinalIgnoreCase)).ToList();sharedFamily.SelectedItem=followFamily;
             sharedType.ItemsSource=new[]{followType};sharedType.SelectedItem=followType;
             var sharedLevel=UiDesign.Field(options,"Level","Apply one level to all sources, or follow IFC per source","Follow IFC",false,true);sharedLevel.Name="SharedNativeLevel";sharedLevel.ItemsSource=new[]{followLevel}.Concat(levels).ToList();sharedLevel.SelectedItem=followLevel;
             options.Children.Add(IFCInfoWindow.Text("Find family / type",14,"#37322B"));
@@ -85,6 +87,7 @@ namespace IFCInfo
             groups.Children.Add(new Border{Background=IFCInfoWindow.Brush("#E8E2DA"),CornerRadius=new CornerRadius(10),Padding=new Thickness(18,12,18,12),Margin=new Thickness(0,0,0,16),Child=IFCInfoWindow.Text("Selected: "+rows.Count+" elements · "+categoryName,16,"#6F6044")});
             var fields=new StackPanel{Margin=new Thickness(16)};
             var card=new Expander{Name="NativePlacementGroup",Header=categoryName+" · "+rows.Count+" elements",IsExpanded=true,Content=fields,Padding=new Thickness(10),Background=System.Windows.Media.Brushes.White,BorderBrush=IFCInfoWindow.Brush("#DDD6CE"),BorderThickness=new Thickness(1)};groups.Children.Add(card);
+            if(fitting){card.Header=categoryName+" · "+string.Join(" / ",rows.Select(r=>r.FittingKind).Distinct())+" · "+rows.Count+" elements";card.ToolTip="Only matching Revit Part Types are listed. For mixed fitting kinds, use Follow IFC per source or filter one kind in Elements.";}
             var familyBox=UiDesign.Field(fields,"Family","Choose the family before choosing one of its types","Select family…",false);familyBox.Name="TargetFamily";familyBox.IsTextSearchEnabled=true;
             var typeBox=UiDesign.Field(fields,"Type","Types are filtered by the selected family","Select type…",false);typeBox.Name="TargetType";typeBox.DisplayMemberPath="TypeName";typeBox.IsTextSearchEnabled=true;
             var autoFamily=new ComboBox{Name="ResolvedNativeFamily",Style=familyBox.Style,MinHeight=familyBox.MinHeight,FontSize=familyBox.FontSize,Padding=familyBox.Padding,IsEnabled=false,Visibility=Visibility.Collapsed};((Panel)familyBox.Parent).Children.Add(autoFamily);
@@ -101,8 +104,8 @@ namespace IFCInfo
                 string selectedFamily=mode.SelectedIndex==1?sharedFamily.SelectedItem as string:familyBox.SelectedItem as string;
                 var selectedType=(mode.SelectedIndex==1?sharedType:typeBox).SelectedItem as ReplacementTypeOption;
                 if(string.IsNullOrWhiteSpace(selectedFamily))return null;
-                if(selectedFamily==followFamily)return selectedType?.Id==0?FamilySourceMatcher.Resolve(row,types,sourceCategoryId):null;
-                var familyTypes=types.Where(t=>t.CategoryId==sourceCategoryId&&t.Kind=="Family"&&t.Supported&&string.Equals(FamilyNameOf(t),selectedFamily,StringComparison.OrdinalIgnoreCase)).ToList();
+                if(selectedFamily==followFamily)return selectedType?.Id==0?FamilySourceMatcher.Resolve(row,types.Where(t=>!fitting||FittingClassification.Matches(row,t)),sourceCategoryId):null;
+                var familyTypes=types.Where(t=>t.CategoryId==sourceCategoryId&&t.Kind=="Family"&&t.Supported&&(!fitting||FittingClassification.Matches(row,t))&&string.Equals(FamilyNameOf(t),selectedFamily,StringComparison.OrdinalIgnoreCase)).ToList();
                 if(selectedType==null)return null;
                 if(selectedType.Id>0)return familyTypes.FirstOrDefault(t=>t.Id==selectedType.Id);
                 return FamilySourceMatcher.Resolve(row,familyTypes,sourceCategoryId);
@@ -156,6 +159,10 @@ namespace IFCInfo
                 status.Text=selectedFamilyNeedsType&&typeBox.Items.Count<=1?"No types found for this family. Select another family, clear the search or load a family (.rfa).":levels.Count==0?"The host model has no levels.":!valid()?"Select a compatible family and type, plus required levels. Check rotation (-360 to 360°) and length (≥ 0).":"";
                 if(unresolved.Count>0)status.Text="Unresolved IFC family/type or level for source(s): "+string.Join(", ",unresolved.Take(8))+". Select a project target or load the matching family; no missing types/levels are created automatically.";
                 else if(rows.Count>0&&!compatible())status.Text="Sources require different placement methods. Select a common family/type or split this selection into separate runs.";
+                if(fitting && rows.Any(r=>r.FittingKind=="Unknown"))
+                    status.Text="Unknown fitting type for source(s): "+string.Join(", ",rows.Where(r=>r.FittingKind=="Unknown").Select(r=>r.ElementId))+". Check IFC Part Type / source names before creation; unrelated families are not offered.";
+                else if(fitting && !types.Any(t=>t.Supported&&t.CategoryId==sourceCategoryId&&allowed(t)))
+                    status.Text="No loaded family has the required Revit Part Type: "+string.Join(" / ",rows.Select(r=>r.FittingKind).Distinct())+". Load a matching fitting family.";
                 if(!final)return;
                 finalNote.Text=rows.Count+" selected source(s) · "+policy.SelectedItem+" · "+(MappingSummary?.Invoke()??"0 parameter mapping(s)")+". Confirm target type, level and placement options before Create.";
                 string verticalSummary=(string)verticalMode.SelectedItem=="Elevation from Level"?verticalOffset.Text+" mm from level":(string)verticalMode.SelectedItem=="Offset from Host"?verticalOffset.Text+" mm from host":"Follow IFC elevation";
@@ -174,7 +181,7 @@ namespace IFCInfo
                 try
                 {
                     string query=search.Text.Trim();
-                    var supported=types.Where(t=>sourceCategoryId!=0&&t.CategoryId==sourceCategoryId&&t.Kind=="Family"&&t.Supported).ToList();
+                    var supported=types.Where(t=>sourceCategoryId!=0&&t.CategoryId==sourceCategoryId&&t.Kind=="Family"&&t.Supported&&allowed(t)).ToList();
                     var familyNames=supported.Where(t=>string.IsNullOrEmpty(query)||FamilyNameOf(t).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0||TypeNameOf(t).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0).Select(FamilyNameOf).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n=>n,StringComparer.OrdinalIgnoreCase).ToList();
                     string oldFamily=familyBox.SelectedItem as string;familyBox.ItemsSource=new[]{followFamily}.Concat(familyNames).ToList();familyBox.SelectedItem=oldFamily!=null&&familyBox.Items.Contains(oldFamily)?oldFamily:followFamily;
                     var familySelection=familyBox.SelectedItem as string;

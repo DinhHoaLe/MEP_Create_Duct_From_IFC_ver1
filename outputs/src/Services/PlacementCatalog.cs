@@ -35,6 +35,7 @@ namespace IFCInfo
                 {
                     option.FamilyName=symbol.FamilyName;
                     option.TypeName=symbol.Name;
+                    if(SupportedCategories.IsFitting(option.CategoryId))option.FittingKind=FittingTypeReader.ReadTarget(symbol);
                     var placement=symbol.Family.FamilyPlacementType;
                     option.Kind="Family";
                     option.PlacementMode=placement.ToString();

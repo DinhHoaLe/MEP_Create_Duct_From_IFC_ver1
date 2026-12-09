@@ -43,15 +43,15 @@ namespace IFCInfo
             FontFamily=new FontFamily("Segoe UI");FontSize=14;UseLayoutRounding=true;
             var root=new DockPanel();
             UiDesign.SetContent(this,root);
-            var footer=new DockPanel { Margin=new Thickness(24,12,24,20),LastChildFill=true };
+            var footer=new DockPanel { Margin=new Thickness(24,12,24,20),LastChildFill=false };
             DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
             DockPanel.SetDock(open,Dock.Right);footer.Children.Add(open);
-            var close=IFCInfoWindow.Button("Close",false);close.Click+=(s,e)=>Close();
+            var close=IFCInfoWindow.Button("Close",false);close.MinWidth=100;close.Click+=(s,e)=>Close();
             DockPanel.SetDock(close,Dock.Left);footer.Children.Add(close);
-            var body=new StackPanel { Margin=new Thickness(28,24,28,8) };
+            var body=new StackPanel { Margin=new Thickness(24,14,24,4) };
             root.Children.Add(new ScrollViewer { Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled });
             var heading=IFCInfoWindow.Text("What would you like to do?",30,"#37322B");heading.FontWeight=FontWeights.Bold;body.Children.Add(heading);
-            var subtitle=IFCInfoWindow.Text("Choose a task, discipline and element kind. The workspace uses the existing tool screens.",16,"#716B63");subtitle.Margin=new Thickness(0,8,0,20);body.Children.Add(subtitle);
+            var subtitle=IFCInfoWindow.Text("Choose a task, discipline and element kind. The workspace uses the existing tool screens.",16,"#716B63");subtitle.Margin=new Thickness(0,6,0,10);body.Children.Add(subtitle);
             AddGroup(body,"01 · Select a task","Task",new[]{
                 new[]{"Create from IFC","Create native elements using the current creation and placement screens."},
                 new[]{"Update from IFC","Update duct geometry or mapped parameters on tracked MEP lines."},
@@ -63,8 +63,9 @@ namespace IFCInfo
                 new[]{"Structure","Planned · no structural categories enabled in the current workflow."}});
             AddGroup(body,"03 · Select an element kind","Kind",new[]{
                 new[]{"Line","Ducts, pipes, cable trays and conduits."},
-                new[]{"Family","Family Instance · fittings, accessories, equipment and other placed components."}});
-            var note=new StackPanel { Margin=new Thickness(8,14,8,4) };note.Children.Add(summary);scope.Margin=new Thickness(0,6,0,0);note.Children.Add(scope);body.Children.Add(note);
+                new[]{"Family","Family Instance · accessories, equipment and other placed components."},
+                new[]{"Fitting","Duct, pipe, cable tray and conduit fittings. Same placement settings as Family Instance."}});
+            var note=new StackPanel { Margin=new Thickness(8,6,8,4) };note.Children.Add(summary);scope.Margin=new Thickness(0,6,0,0);note.Children.Add(scope);body.Children.Add(note);
             open.Name="OpenDashboardWorkspace";
             open.Click+=(s,e)=> { if(!choice.IsAvailable)return;Selection=choice.Copy();DialogResult=true; };
             Refresh();
@@ -72,7 +73,7 @@ namespace IFCInfo
 
         void AddGroup(Panel parent,string title,string key,string[][] options)
         {
-            var group=new StackPanel { Margin=new Thickness(18) };
+            var group=new StackPanel { Margin=new Thickness(12) };
             group.Children.Add(IFCInfoWindow.Text(title,18,"#37322B"));
             var wrap=new WrapPanel { Margin=new Thickness(0,10,0,0) };group.Children.Add(wrap);
             foreach(var option in options)
@@ -81,8 +82,8 @@ namespace IFCInfo
                 var content=new StackPanel();
                 var label=IFCInfoWindow.Text(value=="Family"?"Family Instance":value,15,"#37322B");label.FontWeight=FontWeights.SemiBold;
                 content.Children.Add(label);
-                var detail=IFCInfoWindow.Text(option[1],13,"#716B63");detail.Margin=new Thickness(0,8,0,0);content.Children.Add(detail);
-                var button=IFCInfoWindow.Button("",false);button.Content=content;button.Width=238;button.MinHeight=106;
+                var detail=IFCInfoWindow.Text(option[1],13,"#716B63");detail.Margin=new Thickness(0,5,0,0);content.Children.Add(detail);
+                var button=IFCInfoWindow.Button("",false);button.Content=content;button.Width=238;button.MinHeight=88;
                 button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.VerticalContentAlignment=VerticalAlignment.Top;
                 button.Margin=new Thickness(0,0,10,10);button.ToolTip=option[1];
                 System.Windows.Automation.AutomationProperties.SetName(button,value=="Family"?"Family Instance":value);
@@ -90,7 +91,7 @@ namespace IFCInfo
                 button.Click+=(s,e)=> {if(key=="Task")choice.Task=value;else if(key=="Discipline")choice.Discipline=value;else choice.Kind=value;Refresh();};
                 wrap.Children.Add(button);
             }
-            parent.Children.Add(new Border { Child=group,Background=Brushes.White,BorderBrush=IFCInfoWindow.Brush("#DDD6CE"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(14),Margin=new Thickness(0,0,0,14) });
+            parent.Children.Add(new Border { Child=group,Background=Brushes.White,BorderBrush=IFCInfoWindow.Brush("#DDD6CE"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(14),Margin=new Thickness(0,0,0,10) });
         }
 
         void Refresh()
@@ -109,6 +110,7 @@ namespace IFCInfo
                 choice.IsUpdate?"Highlight sources in Elements. Ducts support geometry updates; Pipe, Cable Tray and Conduit update mapped parameters only.":
                 choice.IsTransfer?"Highlight source rows in Elements, configure Parameters, then update tracked line parameter values without changing geometry.":
                 choice.IsReview?"Read-only workspace: element inspection, exports and existing duct comparison. Model-changing screens are disabled.":
+                choice.Kind!="Line"?"Source → Elements → Parameters → Preview & Create. Select family, type and placement settings, then review and create.":
                 "Source → Elements → Parameters → Preview & Create. Create and transfer mapped parameters for all four line categories.";
             open.IsEnabled=choice.IsAvailable;
         }

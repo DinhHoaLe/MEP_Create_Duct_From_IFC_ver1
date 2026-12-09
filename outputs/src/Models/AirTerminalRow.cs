@@ -1,5 +1,6 @@
 ﻿using System;
 using System.ComponentModel;
+using System.Linq;
 
 namespace IFCInfo
 {
@@ -26,7 +27,22 @@ namespace IFCInfo
         public string PsetSummary => IfcProperties.Count == 0 ? "No Pset data" : IfcProperties.Count + " properties";
         public System.Collections.Generic.List<long> CorrespondingDuctIds { get; set; } = new System.Collections.Generic.List<long>();
         private string ductExistence = "Unknown";
-        public bool CanSelect => ductExistence != "Already exists" && ductExistence != "Exact match"
+        public bool HasTrackedDuct { get; private set; }
+        public void ApplyDuctComparison(string status,string detail,System.Collections.Generic.IEnumerable<long> matchedIds,System.Collections.Generic.IEnumerable<long> trackedIds)
+        {
+            var tracked=trackedIds.Distinct().ToList();
+            HasTrackedDuct=tracked.Count>0;
+            CorrespondingDuctIds=tracked.Concat(matchedIds).Distinct().ToList();
+            if(HasTrackedDuct)
+            {
+                if(status=="Unknown")status="Created — geometry unverified";
+                else if(status=="Not created"||status=="Partial overlap")status="Created — geometry differs";
+                detail="Already created from this IFC source. Revit duct ID: "+string.Join(", ",tracked)+". Duplicate creation is blocked. "+detail;
+            }
+            DuctExistenceDetail=detail;
+            DuctExistence=status;
+        }
+        public bool CanSelect => !HasTrackedDuct && ductExistence != "Already exists" && ductExistence != "Exact match"
             && ductExistence != "Size mismatch" && ductExistence != "System mismatch"
             && ductExistence != "Size and system mismatch" && ductExistence != "System unknown"
             && ductExistence != "Profile rotation mismatch";
@@ -45,6 +61,8 @@ namespace IFCInfo
         public string ElementId { get; set; }
         public long CategoryId {get;set;}
         public string CategoryName {get;set;}
+        public string FittingKind {get;set;}="Unknown";
+        public string FittingKindDetail {get;set;}
         public string Name { get; set; }
         public string SystemType { get; set; }
         public string SystemName { get; set; }

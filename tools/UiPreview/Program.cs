@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -551,13 +551,72 @@ internal static class Program
         Assert(rejected && ((ParameterMappingPreset)panel.GetType().GetMethod("MappingPreset",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(panel,null)).Entries.Count==1,"Invalid presets do not replace existing mappings");
         main.Close();
     }
+    private static void TestFittingFilters(string output)
+    {
+        if(output!=null)Directory.CreateDirectory(output);
+        long category=(long)Autodesk.Revit.DB.BuiltInCategory.OST_DuctFitting;
+        var rows=new List<AirTerminalRow>{new AirTerminalRow{ElementId="1",Name="Elbow : Standard",FittingKind="Elbow",SourceLevelName="L1"}};
+        var types=new List<ReplacementTypeOption>{
+            new ReplacementTypeOption{Id=1,CategoryId=category,Label="Elbow : Standard",FittingKind="Elbow",Supported=true,PlacementMode="OneLevelBased"},
+            new ReplacementTypeOption{Id=2,CategoryId=category,Label="Oval Blank End : Standard",FittingKind="Cap",Supported=true,PlacementMode="OneLevelBased"},
+            new ReplacementTypeOption{Id=3,CategoryId=category,Label="Tee : Standard",FittingKind="Tee",Supported=true,PlacementMode="OneLevelBased"}};
+        var levels=new List<ReplacementLevelOption>{new ReplacementLevelOption{Id=1,Label="L1",ElevationMm=0}};
+        var window=new NativePlacementWindow(rows,types,levels,null,category,"Duct Fittings");
+        var family=Descendants(window).OfType<ComboBox>().Single(c=>c.Name=="TargetFamily");
+        Assert(family.Items.Cast<string>().Contains("Elbow") && !family.Items.Cast<string>().Contains("Oval Blank End") && !family.Items.Cast<string>().Contains("Tee"),"Elbow lists only matching Part Types");
+        var shared=Descendants(window).OfType<ComboBox>().Single(c=>c.Name=="SharedNativeFamily");
+        Assert(!shared.Items.Cast<string>().Contains("Tee"),"Auto shared selector applies the same fitting filter");
+        window.SelectConfirmation(true);
+        Assert(Descendants(window).OfType<Button>().Single(b=>b.Name=="CreateNative").IsEnabled,"Known fitting type can use matching Follow IFC family");
+        window.SelectConfirmation(false);
+        if(output!=null)Render(window,output,"elbow-filter.png",1100,800);
+        window.Close();
+        rows[0].FittingKind="Unknown";
+        window=new NativePlacementWindow(rows,types,levels,null,category,"Duct Fittings");
+        family=Descendants(window).OfType<ComboBox>().Single(c=>c.Name=="TargetFamily");
+        Assert(family.Items.Count==1,"Unknown fitting never exposes unrelated families");
+        window.SelectConfirmation(true);
+        Assert(!Descendants(window).OfType<Button>().Single(b=>b.Name=="CreateNative").IsEnabled,"Unknown fitting blocks creation");
+        window.Close();
+        var dashboardType=typeof(IFCInfoWindow).Assembly.GetType("IFCInfo.WorkflowDashboard");
+        var dashboard=(Window)Activator.CreateInstance(dashboardType,BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{null},null);
+        Descendants(dashboard).OfType<Button>().Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="Fitting").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(output!=null)Render(dashboard,output,"dashboard-fitting.png",1180,880);
+        else {dashboard.Measure(new Size(1180,880));dashboard.Arrange(new Rect(0,0,1180,880));dashboard.UpdateLayout();}
+        var scroll=Descendants(dashboard).OfType<ScrollViewer>().First();
+        Assert(scroll.ScrollableHeight<1,"Dashboard fits at 1180 x 880 without vertical scrolling");
+        dashboard.Close();
+    }
+    private static void TestFittingKinds()
+    {
+        var flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        var assembly=typeof(IFCInfoWindow).Assembly;
+        var kinds=assembly.GetType("IFCInfo.SupportedCategories").GetMethod("Kind",BindingFlags.Static|BindingFlags.NonPublic);
+        var choiceType=assembly.GetType("IFCInfo.DashboardSelection");var choice=Activator.CreateInstance(choiceType,true);
+        var includes=choiceType.GetMethod("Includes",flags);
+        foreach(var category in new[]{(long)Autodesk.Revit.DB.BuiltInCategory.OST_DuctFitting,(long)Autodesk.Revit.DB.BuiltInCategory.OST_PipeFitting,(long)Autodesk.Revit.DB.BuiltInCategory.OST_CableTrayFitting,(long)Autodesk.Revit.DB.BuiltInCategory.OST_ConduitFitting})
+        {
+            var option=new CategoryOption{Id=(long)category,Kind=(string)kinds.Invoke(null,new object[]{(long)category})};
+            Assert(option.Kind=="Fitting","Fitting category classification: "+category);
+            choiceType.GetField("Kind",flags).SetValue(choice,"Family");
+            Assert(!(bool)includes.Invoke(choice,new object[]{option}),"Instance Family excludes "+category);
+            choiceType.GetField("Kind",flags).SetValue(choice,"Fitting");
+            Assert((bool)includes.Invoke(choice,new object[]{option}),"Fitting workspace includes "+category);
+        }
+        Assert((string)kinds.Invoke(null,new object[]{(long)Autodesk.Revit.DB.BuiltInCategory.OST_DuctAccessory})=="Family","Accessories remain in Instance Family");
+        var main=new IFCInfoWindow();
+        typeof(IFCInfoWindow).GetProperty("SelectedCategory").SetValue(main,new CategoryOption{Id=(long)Autodesk.Revit.DB.BuiltInCategory.OST_DuctFitting},null);
+        typeof(IFCInfoWindow).GetProperty("DashboardChoice",flags).SetValue(main,choice,null);
+        Assert((bool)typeof(IFCInfoWindow).GetProperty("CanMapParameters",flags).GetValue(main,null),"Fitting retains the shared family parameter mapping flow");
+        main.Close();
+    }
     private static void TestSourceBrowser()
     {
         long duct=(long)Autodesk.Revit.DB.BuiltInCategory.OST_DuctCurves, fitting=(long)Autodesk.Revit.DB.BuiltInCategory.OST_DuctFitting,pipe=(long)Autodesk.Revit.DB.BuiltInCategory.OST_PipeCurves;
         int loads=0;
         var main=new IFCInfoWindow{Links=new List<LinkOption>{new LinkOption{Id=1,Name="Browser.ifc",IsLoaded=true}},Opacity=0,ShowInTaskbar=false};
         Action<IFCInfoWindow> configure=target=>target.LoadLink=link=> {
-            target.Categories=new List<CategoryOption>{new CategoryOption{Id=duct,Name="Ducts",Kind="Line",Count=3117},new CategoryOption{Id=fitting,Name="Duct Fittings",Kind="Family",Count=2460},new CategoryOption{Id=pipe,Name="Pipes",Kind="Line",Count=12}};
+            target.Categories=new List<CategoryOption>{new CategoryOption{Id=duct,Name="Ducts",Kind="Line",Count=3117},new CategoryOption{Id=fitting,Name="Duct Fittings",Kind="Fitting",Count=2460},new CategoryOption{Id=pipe,Name="Pipes",Kind="Line",Count=12}};
             target.CheckParameterTarget=n=>"Ready";
             target.LoadCategory=category=>{loads++;target.CanCreateDucts=category.Id==duct;target.CanReplaceCategory=true;target.AirTerminalCount=2;
                 target.AirTerminals=new List<AirTerminalRow>{new AirTerminalRow{ElementId=category.Id==duct?"10":"20",Name="First element"},new AirTerminalRow{ElementId=category.Id==duct?"11":"21",Name="Second element"}};};
@@ -569,7 +628,8 @@ internal static class Program
             {
                 Descendants(main).OfType<ComboBox>().Single(c=>Equals(c.Tag,"Select IFC link...")).SelectedIndex=0;
                 var tabs=Descendants(main).OfType<TabControl>().Single(t=>t.Name=="SourceCategoryKinds");
-                var line=(DataGrid)((TabItem)tabs.Items[0]).Content;var family=(DataGrid)((TabItem)tabs.Items[1]).Content;
+                var line=(DataGrid)((TabItem)tabs.Items[0]).Content;var family=(DataGrid)((TabItem)tabs.Items[2]).Content;
+                Assert(tabs.Items.Count==3 && ((DataGrid)((TabItem)tabs.Items[1]).Content).Items.Count==0,"Fittings have a separate tab and are absent from Family categories");
                 Assert(line.Items.Count==2 && family.Items.Count==1 && loads==0,"Selecting a link lists categories, not thousands of individual elements");
                 Assert(line.Columns.Count==3 && line.Columns[0] is DataGridTemplateColumn && ((CategoryOption)line.Items[0]).Count==3117,"Category tables include a checkbox before category name and count");
                 Assert(((TabItem)tabs.Items[0]).Header.ToString().Contains("(2)"),"Group counts represent categories");
@@ -591,7 +651,7 @@ internal static class Program
                 Assert(next.IsEnabled,"Checking a category enables Continue");
                 search.Text="Pipe";
                 Assert(next.IsEnabled && main.Categories.Single(c=>c.Id==duct).IsChecked,"Filtered-out category checks remain selected");
-                search.Text="";tabs.SelectedIndex=1;((CategoryOption)family.Items[0]).IsChecked=true;
+                search.Text="";tabs.SelectedIndex=2;((CategoryOption)family.Items[0]).IsChecked=true;
                 Assert(main.Categories.Count(c=>c.IsChecked)==2,"Line and Family categories can be checked together");
                 next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert(loads==1 && main.ReviewCategories.Count==2 && main.SelectedCategory.Id==duct && main.AirTerminals.All(r=>!r.IsSelected),"All checked categories reach Step 2, starting with a line category");
@@ -601,6 +661,7 @@ internal static class Program
                 pairs.Add(new IfcParameterMapping{Source="IFC Element ID",Target="Duct ID"});
                 Descendants(main).OfType<ComboBox>().Single(c=>c.Name=="ReviewCategoryPicker").SelectedItem=main.ReviewCategories.Single(c=>c.Id==fitting);
                 Assert(main.SelectedCategory.Id==fitting && !main.CanCreateDucts && main.AirTerminals.All(r=>!r.IsSelected),"Switching review category routes to the family builder without leaking element checks");
+                Assert(Descendants(main).OfType<DataGrid>().Any(t=>t.Columns.Any(c=>Equals(c.Header,"Fitting type"))),"Fitting Elements includes the subtype column");
                 main.AirTerminals[0].IsSelected=true;pairs.Add(new IfcParameterMapping{Source="IFC Element ID"});
                 Descendants(main).OfType<ComboBox>().Single(c=>c.Name=="ReviewCategoryPicker").SelectedItem=main.ReviewCategories.Single(c=>c.Id==duct);
                 Assert(main.AirTerminals.Single(r=>r.IsSelected).ElementId=="10" && pairs.Cast<IfcParameterMapping>().Any(m=>m.Target=="Duct ID"),"Switching back restores duct element checks and parameter mappings");
@@ -823,6 +884,8 @@ internal static class Program
     {
         try
         {
+            if(args.Length>=1 && args[0]=="--test-fitting-filters"){TestFittingFilters(args.Length>1?Path.GetFullPath(args[1]):null);Console.WriteLine("PASS: "+checks+" fitting filtering/layout checks.");return 0;}
+            if(args.Length==1 && args[0]=="--test-fitting-tabs"){TestFittingKinds();TestSourceBrowser();Console.WriteLine("PASS: "+checks+" fitting navigation checks.");return 0;}
             if(args.Length>=1 && args[0]=="--test-family-ui"){TestFamilyPlacementUi(args.Length==2?Path.GetFullPath(args[1]):null);TestFamilyAuto(args.Length==2?Path.GetFullPath(args[1]):null);TestFamilyLoader();TestExpandedFamilyCategories();Console.WriteLine("PASS: "+checks+" family UI checks; no windows shown or model operations.");return 0;}
             if(args.Length==2 && args[0]=="--render-service-slope"){RenderServiceAndSlope(Path.GetFullPath(args[1]));Console.WriteLine("Rendered four service/slope previews without showing windows.");return 0;}
             if(args.Length==2 && args[0]=="--render-settings") {

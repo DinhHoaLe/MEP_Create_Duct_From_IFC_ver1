@@ -36,6 +36,7 @@ namespace IFCInfo
         public static void Update(IFCInfoWindow window, Document doc, RevitLinkInstance link)
         {
             var ducts = new List<DuctCoverage.Segment>();
+            var tracked = DuctCreation.TrackedDucts(doc);
             var savedMappings = new Dictionary<string, HashSet<long>>();
             var mappingSchema = Schema.Lookup(MappingId);
             var systemTypes = new FilteredElementCollector(doc).OfClass(typeof(MechanicalSystemType))
@@ -54,6 +55,8 @@ namespace IFCInfo
                         if (long.TryParse(entity.Get<string>(mappingSchema.GetField("SystemTypeId")), out long savedId)) ids.Add(savedId);
                     }
                 }
+                try
+                {
                 var line = (duct.Location as LocationCurve)?.Curve as Line;
                 if (line == null)
                 {
@@ -73,13 +76,18 @@ namespace IFCInfo
                     UnsupportedShape = duct.DuctType.Shape != ConnectorProfileType.Round && duct.DuctType.Shape != ConnectorProfileType.Rectangular && duct.DuctType.Shape != ConnectorProfileType.Oval,
                     SystemTypeId = duct.get_Parameter(BuiltInParameter.RBS_DUCT_SYSTEM_TYPE_PARAM)?.AsElementId().Number() ?? -1
                 });
+                }
+                catch { incomplete=true; }
             }
             Transform transform = link.GetTotalTransform();
             foreach (var row in window.AirTerminals)
             {
+                var trackedIds=new List<long>();
                 try
                 {
                     Element source = link.GetLinkDocument()?.GetElement(ElementIds.Create(long.Parse(row.ElementId)));
+                    string sourceKey=link.UniqueId+"|"+(string.IsNullOrWhiteSpace(row.IfcGuid)?source?.UniqueId:row.IfcGuid);
+                    if(tracked.TryGetValue(sourceKey,out var targets))trackedIds=targets.Select(d=>d.Id.Number()).ToList();
                     if (source == null)
                         throw new InvalidOperationException("Source duct not found.");
                     var geometry = DuctGeometryReader.Read(source, row.DuctSource);
@@ -98,12 +106,13 @@ namespace IFCInfo
                             string.Equals(t.Name.Trim(), row.SystemType.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
                         if (namedTypes.Count == 1) expectedSystem = namedTypes[0].Id.Number();
                     }
+                    var comparisonDucts=trackedIds.Count>0?ducts.Where(d=>trackedIds.Contains(d.Id)).ToList():ducts;
+                    bool unreadable=trackedIds.Count>0?trackedIds.Any(id=>!ducts.Any(d=>d.Id==id)):incomplete;
                     var result = DuctCoverage.CheckDetails(Coordinates(transform.OfPoint(geometry.Start)),
-                        Coordinates(transform.OfPoint(geometry.End)), ducts, 1.0 / 304.8,
+                        Coordinates(transform.OfPoint(geometry.End)), comparisonDucts, 1.0 / 304.8,
                         geometry.Width, geometry.Height, geometry.Diameter, expectedSystem,Coordinates(transform.OfVector(geometry.WidthAxis).Normalize()),geometry.Oval);
-                    row.CorrespondingDuctIds = result.Ids;
-                    row.DuctExistence = incomplete && !result.FullyCovered ? "Unknown" : result.Status;
-                    row.DuctExistenceDetail = "Comparing centerlines, dimensions (1 mm tolerance) and profile orientation. Systems are compared by target system type. IFC System Name is stored separately from Revit-generated system names." +
+                    string status = unreadable && (trackedIds.Count>0 || !result.FullyCovered) ? "Unknown" : result.Status;
+                    string detail = "Comparing centerlines, dimensions (1 mm tolerance) and profile orientation. Systems are compared by target system type. IFC System Name is stored separately from Revit-generated system names." +
                         (expectedSystem.HasValue ? " Target system type ID: " + expectedSystem.Value + "." : " Target system type is unknown: saved mapping is missing or the IFC name does not uniquely match a Revit type.") +
                         (result.FullyCovered ? " The centerline is fully covered; creation is disabled to avoid duplicate ducts." : "") +
                         (result.Ids.Count == 0 ? "" : " Duct ID: " + string.Join(", ", result.Ids)) +
@@ -113,13 +122,12 @@ namespace IFCInfo
                         string.Join("", ducts.Where(d => result.Ids.Contains(d.Id)).Select(d => " | ID " + d.Id + ": " +
                             (d.UnsupportedShape ? "Other profile" : d.Diameter > 0 ? "D=" + (d.Diameter * 304.8).ToString("0.##") :
                                 (d.Width * 304.8).ToString("0.##") + " x " + (d.Height * 304.8).ToString("0.##")) + " mm, System Type ID=" + d.SystemTypeId)) +
-                        (incomplete ? " Some host-model ducts have unreadable centerlines." : "");
+                        (unreadable ? " Some target ducts have unreadable geometry; comparison could not be completed." : "");
+                    row.ApplyDuctComparison(status,detail,result.Ids,trackedIds);
                 }
                 catch (Exception ex)
                 {
-                    row.CorrespondingDuctIds.Clear();
-                    row.DuctExistence = "Unknown";
-                    row.DuctExistenceDetail = ex.Message;
+                    row.ApplyDuctComparison("Unknown", "Geometry could not be verified: "+ex.Message,new long[0],trackedIds);
                 }
             }
         }
